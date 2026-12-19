@@ -1,7 +1,7 @@
 // Pinyin Coach service worker: offline app shell + cache-first audio/data.
 // Paths are relative to the worker's scope, so the app works at a domain root or in a sub-folder.
-const SHELL = 'pc-shell-v2'
-const MEDIA = 'pc-media-v1'
+const SHELL = 'pc-shell-v3'
+const MEDIA = 'pc-media-v2' // v2: drops cached audio of voices no longer published
 const BASE = new URL('./', self.location).pathname
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll(['./', './index.html', './manifest.webmanifest', './icon.svg'])))
@@ -11,7 +11,7 @@ self.addEventListener('activate', (e) =>
   e.waitUntil(
     caches
       .keys()
-      .then((ks) => Promise.all(ks.filter((k) => k.startsWith('pc-shell-') && k !== SHELL).map((k) => caches.delete(k))))
+      .then((ks) => Promise.all(ks.filter((k) => (k.startsWith('pc-shell-') && k !== SHELL) || (k.startsWith('pc-media-') && k !== MEDIA)).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   ),
 )
@@ -20,7 +20,21 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || url.origin !== location.origin || !url.pathname.startsWith(BASE)) return
   const path = url.pathname.slice(BASE.length)
   if (path.startsWith('api/')) return // never cache the local backend
-  if (path.startsWith('audio/') || path.startsWith('data/')) {
+  // lists and dictionaries change between releases: network first, cached copy when offline
+  if (path.startsWith('data/') || path === 'audio/manifest.json') {
+    e.respondWith(
+      caches.open(MEDIA).then((c) =>
+        fetch(e.request)
+          .then((res) => {
+            if (res.ok) c.put(e.request, res.clone())
+            return res
+          })
+          .catch(() => c.match(e.request).then((r) => r || Response.error())),
+      ),
+    )
+    return
+  }
+  if (path.startsWith('audio/')) {
     e.respondWith(
       caches.open(MEDIA).then(async (c) => {
         const hit = await c.match(e.request)
