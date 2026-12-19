@@ -1,0 +1,14 @@
+dict.json — word index of Pinyin Coach
+
+Built by scripts/build_dict.py from:
+- CVDICT, Chinese-Vietnamese dictionary by Phong Phan
+  https://github.com/ph0ngp/CVDICT
+  Licence: Creative Commons Attribution-ShareAlike 4.0 International
+  https://creativecommons.org/licenses/by-sa/4.0/
+  Vietnamese glosses were machine-translated (fine-tuned GPT-4o) from CC-CEDICT and
+  hand-reviewed by the author; errors may remain.
+- jieba word frequencies (MIT) and pypinyin readings (MIT), via wordindex.json.
+
+Changes: glosses cleaned (measure-word notes, variant references and Chinese characters removed,
+senses truncated), merged with the frequency index, keyed by toneless pinyin.
+This file (dict.json) is distributed under CC BY-SA 4.0.
