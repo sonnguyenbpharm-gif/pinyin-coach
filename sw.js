@@ -1,6 +1,6 @@
 // Pinyin Coach service worker: offline app shell + cache-first audio/data.
 // Paths are relative to the worker's scope, so the app works at a domain root or in a sub-folder.
-const SHELL = 'pc-shell-v3'
+const SHELL = 'pc-shell-v4'
 const MEDIA = 'pc-media-v2' // v2: drops cached audio of voices no longer published
 const BASE = new URL('./', self.location).pathname
 self.addEventListener('install', (e) => {
@@ -47,8 +47,11 @@ self.addEventListener('fetch', (e) => {
     return
   }
   // network-first for the app itself, fall back to cache when offline
+  // revalidate with the server: GitHub Pages lets browsers keep index.html for 10 minutes, which would
+  // keep an old build (pointing at old assets) after an update
+  const fresh = e.request.mode === 'navigate' ? fetch(e.request.url, { cache: 'no-cache', credentials: 'same-origin' }) : fetch(e.request)
   e.respondWith(
-    fetch(e.request)
+    fresh
       .then((res) => {
         if (res.ok) caches.open(SHELL).then((c) => c.put(e.request, res.clone()))
         return res
