@@ -154,6 +154,7 @@ export default function Flashcards({ item, all, settings, onMode }) {
   const [total, setTotal] = useState(0)
   const [done, setDone] = useState(0)
   const [flipped, setFlipped] = useState(false)
+  const [seen, setSeen] = useState(false) // đã xem mặt sau ít nhất một lần → được chấm
   const [busy, setBusy] = useState(false)
   const [drag, setDrag] = useState(0)
   const player = usePlayer()
@@ -173,6 +174,7 @@ export default function Flashcards({ item, all, settings, onMode }) {
       setQueue(q)
       setTotal(q.length)
       setFlipped(false)
+      setSeen(false)
     })()
     return () => {
       live = false
@@ -190,15 +192,18 @@ export default function Flashcards({ item, all, settings, onMode }) {
     if (it) player.play(it.hz || it.py)
   }, [it, player])
 
+  // Lật qua lại bao nhiêu lần cũng được; thẻ chỉ chuyển khi chấm điểm
   const flip = useCallback(() => {
-    if (!cur || flipped) return
+    if (!cur) return
+    if (flipped) return setFlipped(false)
     setFlipped(true)
+    setSeen(true)
     speak() // trong cú chạm/phím: iPhone mới cho đọc
   }, [cur, flipped, speak])
 
   const rate = useCallback(
     async (r) => {
-      if (!cur || !flipped || busy) return
+      if (!cur || !seen || busy) return
       setBusy(true)
       let next
       try {
@@ -208,6 +213,7 @@ export default function Flashcards({ item, all, settings, onMode }) {
       }
       setDone((n) => n + 1)
       setFlipped(false)
+      setSeen(false)
       setDrag(0)
       // Quên: đưa thẻ lùi lại vài thẻ (như Anki học lại trong phiên); còn lại: bỏ khỏi hàng đợi
       setQueue((q) => {
@@ -218,10 +224,10 @@ export default function Flashcards({ item, all, settings, onMode }) {
         return [...rest.slice(0, at), next ? { ...head, card: next } : head, ...rest.slice(at)]
       })
     },
-    [cur, flipped, busy],
+    [cur, seen, busy],
   )
 
-  // Phím tắt: Space/Enter lật, 1–4 chấm (Space khi đã lật = Nhớ), R nghe lại
+  // Phím tắt: Space/Enter lật qua lại, 1–4 chấm (sau khi đã xem mặt sau), R nghe lại
   useEffect(() => {
     const onKey = (e) => {
       const t = e.target
@@ -233,8 +239,8 @@ export default function Flashcards({ item, all, settings, onMode }) {
           t.blur()
         }
         e.preventDefault()
-        flipped ? rate(Rating.Good) : flip()
-      } else if (KEYS[e.key] && flipped) {
+        flip()
+      } else if (KEYS[e.key] && seen) {
         e.preventDefault()
         rate(KEYS[e.key])
       } else if (e.key === 'r' || e.key === 'R') {
@@ -245,7 +251,7 @@ export default function Flashcards({ item, all, settings, onMode }) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [flipped, flip, rate, speak])
+  }, [flipped, seen, flip, rate, speak])
 
   // Vuốt (sau khi lật): trái = Quên, phải = Nhớ
   const onTouchStart = (e) => {
@@ -255,7 +261,7 @@ export default function Flashcards({ item, all, settings, onMode }) {
   }
   const onTouchMove = (e) => {
     const s = touch.current
-    if (!s || !flipped) return
+    if (!s || !seen) return
     const p = e.touches[0]
     const dx = p.clientX - s.x
     const dy = p.clientY - s.y
@@ -276,7 +282,7 @@ export default function Flashcards({ item, all, settings, onMode }) {
       swiped.current = false
       return
     }
-    if (!flipped) flip()
+    flip()
   }
 
   const chooseDir = (d) => {
@@ -341,9 +347,9 @@ export default function Flashcards({ item, all, settings, onMode }) {
     )
   }
 
-  const previews = flipped ? previewCard(cur) : []
+  const previews = seen ? previewCard(cur) : []
   const pct = total ? Math.min(100, Math.round((done / Math.max(total, done + queue.length)) * 100)) : 0
-  const tilt = flipped && drag ? `translateX(${drag}px) rotate(${drag / 20}deg)` : ''
+  const tilt = seen && drag ? `translateX(${drag}px) rotate(${drag / 20}deg)` : ''
   const longPy = py.length > 24
 
   const speakBtn = h(
@@ -372,7 +378,7 @@ export default function Flashcards({ item, all, settings, onMode }) {
             onClick: onCardClick,
             role: 'button',
             tabIndex: 0,
-            'aria-label': flipped ? 'Mặt sau thẻ' : 'Chạm để lật thẻ',
+            'aria-label': flipped ? 'Mặt sau thẻ, chạm để lật lại' : 'Chạm để lật thẻ',
           },
           // Mặt trước
           h(
@@ -388,7 +394,7 @@ export default function Flashcards({ item, all, settings, onMode }) {
               h(IconVolume, { size: 16 }),
               'Nghe gợi ý',
             ),
-            h('div', { className: 'pcfc-hint' }, 'Chạm vào thẻ để lật'),
+            h('div', { className: 'pcfc-hint' }, seen ? 'Chạm để xem lại mặt sau' : 'Chạm vào thẻ để lật'),
           ),
           // Mặt sau
           h(
@@ -418,7 +424,7 @@ export default function Flashcards({ item, all, settings, onMode }) {
         h('div', { className: 'pcfc-stamp r', style: { opacity: Math.min(1, Math.max(0, drag - 20) / 60) } }, 'NHỚ'),
       ),
     ),
-    flipped
+    seen
       ? h(
           'div',
           { className: 'space-y-2' },
@@ -434,8 +440,8 @@ export default function Flashcards({ item, all, settings, onMode }) {
               ),
             ),
           ),
-          h('p', { className: 'pcfc-hint text-center pcfc-touch' }, 'Vuốt trái = Quên · vuốt phải = Nhớ'),
-          h('p', { className: 'pcfc-hint text-center pcfc-keys' }, 'Phím 1 Quên · 2 Khó · 3 Nhớ (hoặc Space) · 4 Dễ · R nghe · L luyện câu'),
+          h('p', { className: 'pcfc-hint text-center pcfc-touch' }, 'Chạm thẻ để lật qua lại · chấm điểm mới sang thẻ mới · vuốt trái = Quên, phải = Nhớ'),
+          h('p', { className: 'pcfc-hint text-center pcfc-keys' }, 'Space lật qua lại · 1 Quên · 2 Khó · 3 Nhớ · 4 Dễ · R nghe · L luyện câu'),
         )
       : h(
           'div',

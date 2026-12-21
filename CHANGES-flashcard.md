@@ -6,11 +6,11 @@ Ngày 21/12/2026. Màn **Ôn tập** (`#/review`) có thêm chế độ **Thẻ 
 - **Chỉ học pinyin, không có chữ Hán.** Thẻ chỉ hiện pinyin và nghĩa tiếng Việt.
 - **Chọn chiều thẻ:** Pinyin → Việt · Việt → Pinyin · Cả hai. App nhớ lựa chọn trong `pc-fc-dir`.
 - **Mặt trước:** pinyin hoặc nghĩa, kèm nút **Nghe gợi ý** để nghe câu trước khi lật (bấm nút này không lật thẻ).
-- **Lật thẻ:** chạm vào thẻ, bấm "Lật thẻ" hoặc nhấn Space. Khi lật, app tự đọc câu.
+- **Lật thẻ qua lại thoải mái:** chạm vào thẻ hoặc nhấn Space để lật đi lật lại bao nhiêu lần cũng được; mỗi lần lật sang mặt sau, app tự đọc câu. Thẻ **chỉ chuyển sang thẻ mới khi bạn chấm điểm** (4 nút xuất hiện sau lần lật đầu tiên).
 - **Mặt sau:** pinyin, nghĩa, nút **Nghe**, và nút **Luyện câu này**. Nút này mở thẳng màn Luyện câu (`#/learn?q=<pinyin>`) để xem cách đọc chi tiết.
 - **Tự chấm 4 mức:** Quên / Khó / Nhớ / Dễ, mỗi nút ghi luôn hạn ôn tiếp theo theo FSRS (vd. 1 phút, 10 phút, 8 ngày).
 - **Bộ đếm:** số thẻ mới (xanh dương), đang học (đỏ), đến hạn ôn (xanh lá), kèm thanh tiến độ.
-- **Phím tắt:** Space hoặc Enter để lật; sau khi lật thì 1 Quên · 2 Khó · 3 Nhớ (hoặc Space) · 4 Dễ; R nghe lại; L mở Luyện câu.
+- **Phím tắt:** Space hoặc Enter để lật qua lại; sau lần lật đầu: 1 Quên · 2 Khó · 3 Nhớ · 4 Dễ; R nghe lại; L mở Luyện câu.
 - **Điện thoại:** sau khi lật, vuốt trái là Quên, vuốt phải là Nhớ (thẻ nghiêng theo tay và hiện dấu QUÊN/NHỚ). Vuốt dọc vẫn cuộn trang bình thường.
 - Thẻ bị chấm Quên được xếp lại sau 3 thẻ để ôn lại ngay trong phiên.
 - Vẫn dùng được `?item=<id>` để ôn một câu và `?all=1` để ôn tất cả.
