@@ -132,7 +132,7 @@ function buildQueue(cards, { dir, item, all, newPerDay }) {
   const now = new Date()
   const due = list.filter((c) => new Date(c.card.due) <= now)
   const old = due.filter((c) => !isNew(c)).sort(byDue)
-  const fresh = due.filter(isNew).slice(0, (newPerDay || 8) * skills.length)
+  const fresh = due.filter(isNew) // mọi câu đã lưu đều vào ôn, không giới hạn thẻ mới mỗi ngày
   return [...old, ...fresh]
 }
 
