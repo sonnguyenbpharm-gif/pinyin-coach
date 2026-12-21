@@ -1,6 +1,6 @@
 // Pinyin Coach service worker: offline app shell + cache-first audio/data.
 // Paths are relative to the worker's scope, so the app works at a domain root or in a sub-folder.
-const SHELL = 'pc-shell-v5'
+const SHELL = 'pc-shell-v6'
 const MEDIA = 'pc-media-v2' // v2: drops cached audio of voices no longer published
 const BASE = new URL('./', self.location).pathname
 self.addEventListener('install', (e) => {
