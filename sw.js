@@ -1,6 +1,6 @@
 // Pinyin Coach service worker: offline app shell + cache-first audio/data.
 // Paths are relative to the worker's scope, so the app works at a domain root or in a sub-folder.
-const SHELL = 'pc-shell-v6'
+const SHELL = 'pc-shell-v5' // v5: cached dictionary first, network with a time limit
 const MEDIA = 'pc-media-v2' // v2: drops cached audio of voices no longer published
 const BASE = new URL('./', self.location).pathname
 self.addEventListener('install', (e) => {
@@ -20,17 +20,24 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || url.origin !== location.origin || !url.pathname.startsWith(BASE)) return
   const path = url.pathname.slice(BASE.length)
   if (path.startsWith('api/')) return // never cache the local backend
-  // lists and dictionaries change between releases: network first, cached copy when offline
+  // dictionaries (12 MB) and lists: the cached copy at once, refreshed in the background for next time.
+  // Network-first made every launch download the dictionary again and hang on a weak mobile signal.
   if (path.startsWith('data/') || path === 'audio/manifest.json') {
     e.respondWith(
-      caches.open(MEDIA).then((c) =>
-        fetch(e.request)
+      caches.open(MEDIA).then(async (c) => {
+        const hit = await c.match(e.request)
+        const refresh = fetch(e.request)
           .then((res) => {
             if (res.ok) c.put(e.request, res.clone())
             return res
           })
-          .catch(() => c.match(e.request).then((r) => r || Response.error())),
-      ),
+          .catch(() => null)
+        if (hit) {
+          e.waitUntil(refresh)
+          return hit
+        }
+        return (await refresh) || Response.error()
+      }),
     )
     return
   }
@@ -50,12 +57,16 @@ self.addEventListener('fetch', (e) => {
   // revalidate with the server: GitHub Pages lets browsers keep index.html for 10 minutes, which would
   // keep an old build (pointing at old assets) after an update
   const fresh = e.request.mode === 'navigate' ? fetch(e.request.url, { cache: 'no-cache', credentials: 'same-origin' }) : fetch(e.request)
-  e.respondWith(
-    fresh
-      .then((res) => {
-        if (res.ok) caches.open(SHELL).then((c) => c.put(e.request, res.clone()))
-        return res
-      })
-      .catch(() => caches.match(e.request).then((r) => r || caches.match('./index.html'))),
-  )
+  const saved = fresh.then((res) => {
+    if (res.ok) {
+      const copy = res.clone()
+      caches.open(SHELL).then((c) => c.put(e.request, copy))
+    }
+    return res
+  })
+  e.waitUntil(saved.catch(() => null))
+  const cached = () => caches.match(e.request).then((r) => r || (e.request.mode === 'navigate' ? caches.match('./index.html') : undefined))
+  // a weak signal must not leave a white screen: after 4 s use the cached copy if there is one
+  const timeout = new Promise((res) => setTimeout(() => cached().then((r) => r && res(r)), 4000))
+  e.respondWith(Promise.race([saved, timeout]).catch(() => cached().then((r) => r || Response.error())))
 })
