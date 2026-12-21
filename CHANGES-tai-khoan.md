@@ -17,3 +17,9 @@
 
 ## Vá lại từ bản gốc
 `node patches/tai-khoan.mjs` rồi `node patches/giong-doc.mjs` (chạy từ thư mục gốc repo).
+
+## Đồng bộ nhiều máy, nút Đăng xuất (bổ sung)
+- Quay lại app (iPhone chuyển app rồi mở lại) → kéo dữ liệu ngay; có câu mới từ máy khác thì tự tải lại (trừ khi đang gõ).
+- Đang mở app → mỗi 60 giây kéo dữ liệu; có dữ liệu mới thì hiện dải "Có dữ liệu mới từ máy khác · Cập nhật".
+- Chỉ đếm thay đổi thật: bản ghi máy này vừa đẩy lên quay về không bị coi là mới (tránh tải lại liên tục).
+- Trang Thêm có nút Đăng xuất (hiện tên tài khoản đang đăng nhập). Vá: `node patches/dang-xuat.mjs` sau `tai-khoan.mjs`.

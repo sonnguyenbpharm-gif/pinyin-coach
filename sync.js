@@ -158,14 +158,18 @@ async function pullAll(db) {
           map[r.s + '|' + key] = r.k
         } else key = JSON.parse(r.k)
         const hk = r.s + '|' + JSON.stringify(key)
+        // chỉ đếm thay đổi thật (bản ghi máy này vừa đẩy lên quay về thì bỏ qua)
         if (r.del) {
+          if (!(hk in hash)) continue
           os.delete(key)
           delete hash[hk]
         } else {
           let v = dec(JSON.parse(r.v))
           if (os.keyPath) v = { ...v, [os.keyPath]: key }
+          const h = fnv(JSON.stringify(enc(v)))
+          if (hash[hk] === h) continue
           os.keyPath ? os.put(v) : os.put(v, key)
-          hash[hk] = fnv(JSON.stringify(enc(v)))
+          hash[hk] = h
         }
         changed++
       }
@@ -282,10 +286,41 @@ async function boot() {
     await Promise.race([syncOnce({ pullOnly: true }), timeout(first ? 8000 : 2500)])
   } catch {}
   await import('./assets/index-Ctw_Wxtz.js')
-  setTimeout(() => syncOnce().catch(() => {}), 3000)
-  setInterval(() => document.visibilityState === 'visible' && syncOnce().catch(() => {}), PERIOD)
-  // iPhone: Safari có thể dừng trang bất cứ lúc nào khi rời app → đẩy dữ liệu ngay khi ẩn
-  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && syncOnce().catch(() => {}))
+  setTimeout(() => syncOnce().then((r) => r && r.pulled && refresh(false)).catch(() => {}), 3000)
+  // dữ liệu mới từ máy khác: app đọc IndexedDB khi mở màn hình, nên cần tải lại mới hiện ra
+  const busy = () => {
+    const a = document.activeElement
+    return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)
+  }
+  const refresh = (auto) => {
+    if (auto && !busy()) return location.reload()
+    if (document.getElementById('pc-sync-bar')) return
+    const bar = document.createElement('div')
+    bar.id = 'pc-sync-bar'
+    bar.style.cssText =
+      'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));z-index:9999;display:flex;gap:10px;align-items:center;padding:10px 14px;border-radius:14px;background:#0f172a;color:#fff;font:14px system-ui;box-shadow:0 6px 20px rgba(0,0,0,.25)'
+    bar.innerHTML = '<span>Có dữ liệu mới từ máy khác</span>'
+    const b = document.createElement('button')
+    b.textContent = 'Cập nhật'
+    b.style.cssText = 'background:#16a34a;color:#fff;border:0;border-radius:10px;padding:6px 12px;font:600 14px system-ui'
+    b.onclick = () => location.reload()
+    bar.appendChild(b)
+    document.body.appendChild(bar)
+  }
+  setInterval(() => {
+    if (document.visibilityState !== 'visible') return
+    syncOnce()
+      .then((r) => r && r.pulled && refresh(false))
+      .catch(() => {})
+  }, PERIOD)
+  // iPhone: Safari có thể dừng trang bất cứ lúc nào khi rời app → đẩy dữ liệu ngay khi ẩn;
+  // quay lại app → kéo ngay, có dữ liệu mới thì tải lại
+  document.addEventListener('visibilitychange', () => {
+    const vis = document.visibilityState === 'visible'
+    syncOnce()
+      .then((r) => vis && r && r.pulled && refresh(true))
+      .catch(() => {})
+  })
   window.addEventListener('pagehide', () => syncOnce().catch(() => {}))
   window.addEventListener('online', () => syncOnce().catch(() => {}))
   // vừa đăng nhập trong app: kéo dữ liệu tài khoản về rồi tải lại để app đọc
