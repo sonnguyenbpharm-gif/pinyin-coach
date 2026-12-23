@@ -276,6 +276,55 @@ function ModeSwitch({ mode, onMode }) {
 }
 export { ModeSwitch }
 
+// ---------------------------------------------------------------- nhớ chỗ đang học
+// Lưu trên máy (localStorage) để quay lại từ Luyện câu, tải lại trang hay mở lại app vẫn đúng thẻ, đúng mặt
+const SESSION = 'pc-fc-session'
+const SESSION_MS = 12 * 3600e3
+function readSession() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SESSION))
+    return s && Date.now() - s.at < SESSION_MS && s.ids.length ? s : null
+  } catch {
+    return null
+  }
+}
+function writeSession(s) {
+  try {
+    s ? localStorage.setItem(SESSION, JSON.stringify({ ...s, at: Date.now() })) : localStorage.removeItem(SESSION)
+  } catch {}
+}
+const resumeUrl = (s) => s.url + '&resume=1'
+
+// Nút nổi ở màn Luyện câu (app mở từ Màn hình chính iPhone không có nút Back của trình duyệt)
+function showBackBar() {
+  const old = document.getElementById('pcfc-back')
+  if (old) old.remove()
+  const from = window.history.state && window.history.state.idx
+  const b = document.createElement('button')
+  b.id = 'pcfc-back'
+  b.type = 'button'
+  b.textContent = '‹ Quay lại thẻ đang học'
+  b.style.cssText =
+    'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + env(safe-area-inset-bottom));z-index:9998;padding:11px 18px;border-radius:999px;background:#15803d;color:#fff;font:600 15px system-ui;white-space:nowrap;box-shadow:0 6px 20px rgba(0,0,0,.25);touch-action:manipulation'
+  const onLearn = () => location.hash.startsWith('#/learn')
+  const born = Date.now()
+  const timer = setInterval(() => {
+    if (onLearn() || (Date.now() - born < 1500 && !b.isConnected)) {
+      if (!b.isConnected) document.body.appendChild(b)
+      return
+    }
+    clearInterval(timer)
+    b.remove()
+  }, 150)
+  b.onclick = () => {
+    const s = readSession()
+    const idx = window.history.state && window.history.state.idx
+    // chỉ mới đi một bước thì lùi lại, khỏi dồn thêm lịch sử; đã đi xa hơn thì mở thẳng thẻ đang học
+    if (typeof from === 'number' && idx === from + 1) window.history.back()
+    else location.hash = '#' + (s ? resumeUrl(s) : '/review')
+  }
+}
+
 const Seg = ({ label, options, value, onChange }) =>
   h(
     'div',
@@ -303,7 +352,7 @@ export default function Flashcards(props) {
   return h(
     'div',
     { ref: top, style: { scrollMarginTop: '5rem' } },
-    studying ? h(Study, { ...props, key: [props.item, props.all, deck, nav].join('|'), deck, dir, setDir }) : h(DeckList, { ...props, dir, setDir }),
+    studying ? h(Study, { ...props, key: [props.item, props.all, deck, nav].join('|'), deck, nav, resume: params.get('resume') === '1', dir, setDir }) : h(DeckList, { ...props, dir, setDir }),
   )
 }
 
@@ -362,12 +411,19 @@ function DeckList({ onMode, dir, setDir }) {
         'Chưa có câu nào. Vào Luyện câu, bấm nút dấu trang cạnh câu để lưu; câu sẽ tự vào bộ thẻ ở đây.',
       ),
     )
+  const last = readSession()
   const go = (key) => '/review?deck=' + encodeURIComponent(key)
   return h(
     'div',
     { className: 'space-y-4' },
     head,
     h(Seg, { label: 'Chiều thẻ', options: DIRS, value: dir, onChange: setDir }),
+    last &&
+      h(
+        Link,
+        { to: resumeUrl(last), className: 'pcfc-deck', onClick: () => setDir(last.dir) },
+        h('div', { className: 'pcfc-row' }, h('b', null, 'Học tiếp: ' + last.name), h('span', { className: 'pcfc-pill' }, 'còn ', last.ids.length, ' thẻ')),
+      ),
     view.due > 0
       ? h(Link, { to: go('due'), className: 'pcfc-show block text-center' }, `Ôn ${view.due} thẻ đến hạn`)
       : h('p', { className: 'text-sm text-slate-500' }, 'Hôm nay không còn thẻ đến hạn. Bạn vẫn mở được từng bộ để ôn thêm.'),
@@ -414,8 +470,15 @@ function DeckList({ onMode, dir, setDir }) {
 }
 
 // ---------------------------------------------------------------- ôn một bộ
-function Study({ item, all, deck, onMode, dir, setDir }) {
-  const [whole, setWhole] = useState(false)
+function Study({ item, all, deck, nav, resume, onMode, dir, setDir }) {
+  const url = '/review?' + (item ? 'item=' + encodeURIComponent(item) : all ? 'all=1' : 'deck=' + encodeURIComponent(deck))
+  // Phiên dở của đúng bộ này: quay lại (cùng mục lịch sử) hoặc bấm "Học tiếp"
+  const saved = useRef(undefined)
+  if (saved.current === undefined) {
+    const s = readSession()
+    saved.current = s && s.url === url && s.dir === dir && (resume || (nav && s.nav === nav)) ? s : null
+  }
+  const [whole, setWhole] = useState(() => !!(saved.current && saved.current.whole))
   const [round, setRound] = useState(0)
   const [name, setName] = useState('')
   const [next, setNext] = useState(null)
@@ -447,23 +510,35 @@ function Study({ item, all, deck, onMode, dir, setDir }) {
       setItems(q.map)
       setName(q.name)
       setPartial(q.partial)
-      setQueue(q.queue)
-      setTotal(q.queue.length)
-      setDone(0)
-      setFlipped(false)
-      setSeen(false)
+      const s = saved.current
+      saved.current = null
+      const byId = s && new Map(data.cards.map((c) => [c.id, c]))
+      const rest = s ? s.ids.map((id) => byId.get(id)).filter(Boolean) : []
+      const back = rest.length > 0
+      const same = back && rest[0].id === s.ids[0]
+      setQueue(back ? rest : q.queue)
+      setTotal(back ? s.total : q.queue.length)
+      setDone(back ? s.done : 0)
+      setFlipped(!!(same && s.flipped))
+      setSeen(!!(same && s.seen))
     })
     return () => {
       live = false
     }
   }, [dir, item, all, deck, whole, round])
 
+  useEffect(() => {
+    if (!queue) return
+    if (queue.length) writeSession({ url, nav, dir, whole, name, total, done, flipped, seen, ids: queue.map((c) => c.id) })
+    else if (done) writeSession(null)
+  }, [queue, done, flipped, seen, name])
+
   const cur = queue && queue[0]
   const it = cur && items[cur.itemId]
   const front = cur ? (cur.skill === 'recall' ? 'vi' : 'zh') : 'zh'
   const py = it ? it.py || it.hz : ''
 
-  learnRef.current = it ? () => navigate('/learn?q=' + encodeURIComponent(it.py)) : null
+  learnRef.current = it ? () => (showBackBar(), navigate('/learn?q=' + encodeURIComponent(it.py))) : null
 
   const speak = useCallback(() => {
     if (it) player.play(it.hz || it.py)
@@ -681,7 +756,7 @@ function Study({ item, all, deck, onMode, dir, setDir }) {
                 {
                   to: '/learn?q=' + encodeURIComponent(it.py),
                   className: 'pcfc-speak pcfc-learn',
-                  onClick: (e) => e.stopPropagation(),
+                  onClick: (e) => (e.stopPropagation(), showBackBar()),
                   tabIndex: flipped ? 0 : -1,
                 },
                 'Luyện câu này',

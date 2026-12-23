@@ -57,3 +57,8 @@ Chỉ sửa `assets/flashcard.js`; không đổi bản build, `sw.js` hay cấu 
 
 ## Đã thử
 Trình duyệt 375×812 với 23 câu giả: chia bộ, chấm Quên/Nhớ, ôn hết bộ, ôn lại, quay lại, hai cách chia, hai chiều, ôn tất cả hai lần, ôn một câu, bù thẻ thiếu. **Chưa thử** iPhone thật và dữ liệu thật của người dùng.
+
+# Bản 23/12/2026 (2): quay lại đúng thẻ đang học
+- Đi từ thẻ sang Luyện câu rồi quay lại (nút Back, vuốt cạnh, hoặc nút nổi "Quay lại thẻ đang học") sẽ về đúng thẻ, đúng mặt đang xem, giữ số thẻ đã ôn và thứ tự còn lại.
+- Danh sách bộ có thêm "Học tiếp: …" khi còn phiên dở trong 12 giờ, kể cả sau khi đóng app.
+- Chỗ đang học lưu ở `localStorage` `pc-fc-session` trên máy đó, không đồng bộ. Mở lại một bộ từ danh sách thì bắt đầu lượt mới.
