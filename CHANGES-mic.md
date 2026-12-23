@@ -35,3 +35,12 @@ node patches/mic-tu-nhan.mjs     # sau patches/iphone-lag.mjs
 - Mic bản cũ, khi hỏi đồng ý gửi giọng, đã lưu luôn `voice: true` trong `pc-cloud`. Máy nào từng dùng mic cũ đều hiện khung "Chấm bằng AI (Azure)", trong khi máy chủ không có khóa Azure. Nay Luyện câu luôn dùng khung chấm trên máy.
 - App bản cũ còn lưu trên điện thoại gọi `/stt?lang=vi-VN|zh-TW|zh-CN` (Azure). Máy chủ chưa có khóa Azure thì nay nghe bằng Whisper; `/assess` báo rõ cần mở lại app để lấy bản mới.
 - Đã tái hiện lỗi trên bản production cũ và thấy hết lỗi trên bản sửa (Chrome, micro giả, máy chủ giả).
+
+## Sửa lỗi chấm xong không đọc lại được ("Không mở được micro"), 23/12/2026
+```
+node patches/mic-thu-lai.mjs     # sau patches/cham-phat-am.mjs
+```
+- Nút "Nghe" (giọng máy) đặt `navigator.audioSession.type = "playback"` rồi để nguyên; Safari từ chối mở micro ở chế độ đó. Nay trước khi thu, app tắt tiếng đang phát và đổi sang `play-and-record`, thu xong trả về `auto`.
+- Lỗi mở micro tạm thời thì tự thử lại một lần. Vẫn lỗi thì hiện kèm tên lỗi.
+- Áp dụng cho mọi chỗ thu âm: Luyện câu, mic nhập câu, Thẻ ghi nhớ.
+- Đã thử trên Chrome có giả lập quy tắc trên của Safari: bản cũ lỗi, bản mới thu lại được. Chưa thử trên iPhone thật.
