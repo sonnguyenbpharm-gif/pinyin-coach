@@ -275,10 +275,34 @@ const chunk = (list) => {
   for (let i = 0; i < list.length; i += DECK_SIZE) out.push(list.slice(i, i + DECK_SIZE))
   return out
 }
+// Theo ngày lưu (giờ trên máy), ngày mới nhất trước. Ngày lưu trên 5 câu có bộ riêng;
+// các ngày ít câu hơn gộp chung vào "Các ngày lưu ít câu" ở cuối, để không câu nào bị sót
+const DAY_MIN = 5
+const pad = (n) => String(n).padStart(2, '0')
+function dayDecks(list) {
+  const days = new Map()
+  for (const it of list) {
+    const d = new Date(it.createdAt || 0)
+    const k = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+    days.has(k) ? days.get(k).push(it) : days.set(k, [it])
+  }
+  const few = []
+  const big = []
+  for (const [k, items] of days) items.length > DAY_MIN ? big.push([k, items]) : few.push(...items)
+  const label = (k) => {
+    const [y, m, d] = k.split('-')
+    return `Ngày ${d}/${m}` + (+y === new Date().getFullYear() ? '' : '/' + y)
+  }
+  const make = (k, name, items) => {
+    const parts = chunk(items)
+    return parts.map((p, i) => ({ key: 'd:' + k + ':' + (i + 1), name: parts.length > 1 ? `${name} (${i + 1}/${parts.length})` : name, items: p }))
+  }
+  return [...big.reverse().flatMap(([k, items]) => make(k, label(k), items)), ...make('it', 'Các ngày lưu ít câu', few)]
+}
 // Trả về [{key, name, items}]; khóa bộ nằm trên địa chỉ (?deck=…) nên bấm Quay lại vẫn về đúng bộ
 function buildDecks(lib, group) {
   const list = [...lib].sort(byCreated)
-  if (group !== 'topic') return chunk(list).map((items, i) => ({ key: 's' + (i + 1), name: 'Bộ ' + (i + 1), items }))
+  if (group === 'day') return dayDecks(list)
   const topics = new Map()
   for (const it of list) {
     const t = topicOf(it)
@@ -292,7 +316,8 @@ function buildDecks(lib, group) {
       return parts.map((p, i) => ({ key: 't:' + t + ':' + (i + 1), name: parts.length > 1 ? `${t} ${i + 1}` : t, items: p }))
     })
 }
-const findDeck = (lib, key) => buildDecks(lib, key.startsWith('t:') ? 'topic' : 'saved').find((d) => d.key === key)
+const groupOf = (key) => (key.startsWith('d:') ? 'day' : 'topic')
+const findDeck = (lib, key) => buildDecks(lib, groupOf(key)).find((d) => d.key === key)
 
 // Câu có trong kho nhưng thiếu thẻ (ví dụ đồng bộ dở) → tạo thẻ mới đúng cấu trúc của app, không đụng thẻ đã có
 async function addMissingCards(lib, cards) {
@@ -465,7 +490,7 @@ export default function Flashcards(props) {
 // ---------------------------------------------------------------- danh sách bộ
 function DeckList({ onMode, dir, setDir }) {
   const [data, setData] = useState(null)
-  const [group, setGroup] = useState(() => localStorage.getItem('pc-fc-by') || 'topic')
+  const [group, setGroup] = useState(() => (localStorage.getItem('pc-fc-by') === 'day' ? 'day' : 'topic'))
   useEffect(() => {
     let live = true
     loadAll().then((d) => live && setData(d))
@@ -547,7 +572,7 @@ function DeckList({ onMode, dir, setDir }) {
         label: 'Cách chia bộ',
         options: [
           ['topic', 'Theo chủ đề'],
-          ['saved', 'Theo thứ tự lưu'],
+          ['day', 'Theo ngày lưu'],
         ],
         value: group,
         onChange: chooseGroup,
@@ -608,13 +633,12 @@ function Study({ item, all, deck, nav, resume, onMode, dir, setDir }) {
     loadAll().then((data) => {
       if (!live) return
       const q = buildQueue(data, { dir, item, all, deck, whole })
-      if (deck && /^[st]/.test(deck)) {
-        const decks = buildDecks(data.lib, deck.startsWith('t:') ? 'topic' : 'saved')
+      if (deck && deck !== 'due' && deck !== 'hard') {
+        const decks = buildDecks(data.lib, groupOf(deck))
         const i = decks.findIndex((d) => d.key === deck)
         setNext(i >= 0 ? decks[i + 1] || null : null)
       }
       setItems(q.map)
-      setName(q.name)
       setPartial(q.partial)
       const s = saved.current
       saved.current = null
@@ -622,6 +646,7 @@ function Study({ item, all, deck, nav, resume, onMode, dir, setDir }) {
       const rest = s ? s.ids.map((id) => byId.get(id)).filter(Boolean) : []
       const back = rest.length > 0
       const same = back && rest[0].id === s.ids[0]
+      setName(back ? s.name : q.name)
       setQueue(back ? rest : q.queue)
       setTotal(back ? s.total : q.queue.length)
       setDone(back ? s.done : 0)

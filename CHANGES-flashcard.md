@@ -69,3 +69,7 @@ Trình duyệt 375×812 với 23 câu giả: chia bộ, chấm Quên/Nhớ, ôn 
 - Thứ tự xác định chủ đề: nhãn của câu → câu trùng pinyin trong bài học của app → đoán theo từ khóa trong nghĩa tiếng Việt và câu gốc. Các bài gộp lẫn nội dung (Bạn bè, Trà Đài Loan, Bài tự giới thiệu, Bài đừng đợi chờ) và tên bài học do AI tạo không dùng làm nhãn.
 - Sau khi lật thẻ có ô "Chủ đề" để đổi. Ghi vào `tags` sẵn có của câu, nên đồng bộ như thường.
 - Độ đúng khi đoán: 27/30 câu mới viết riêng để thử. Chưa thử trên câu thật của người dùng.
+
+# Bản 23/12/2026 (4): chỉ còn 2 cách xếp
+- **Theo chủ đề** (mặc định) và **Theo ngày lưu**. Đã bỏ "Theo thứ tự lưu".
+- Theo ngày lưu: ngày mới nhất trước; ngày lưu trên 5 câu (từ 6 câu) có bộ riêng, quá 10 câu thì tách (1/2), (2/2)…; các ngày từ 5 câu trở xuống gộp vào "Các ngày lưu ít câu" ở cuối. Ngày tính theo giờ trên máy.
