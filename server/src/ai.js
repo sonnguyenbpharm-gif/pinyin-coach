@@ -45,8 +45,53 @@ function speechUrl(env, lang, extra = {}) {
   return `https://${env.SPEECH_REGION}.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1?${q}`;
 }
 
+// Nhận giọng bằng Whisper (Workers AI), tự biết người học nói tiếng Việt hay tiếng Trung.
+// Trả { text, lang: "vi" | "zh", prob }. Không lưu âm thanh.
+const WHISPER = "@cf/openai/whisper-large-v3-turbo";
+// câu Whisper hay bịa ra khi đoạn ghi gần như im lặng
+const GHOST = /subscribe|đăng ký kênh|ghiền mì gõ|la la school|cảm ơn (các bạn )?đã (theo dõi|xem)|点赞|點贊|订阅|訂閱|字幕|謝謝(大家)?(觀看|收看)|谢谢(大家)?(观看|收看)/i;
+
+function toBase64(buf) {
+  const u = new Uint8Array(buf);
+  let s = "";
+  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+async function whisperOnce(env, audio, language) {
+  const r = await env.AI.run(WHISPER, { audio, task: "transcribe", vad_filter: true, condition_on_previous_text: false, ...(language ? { language } : {}) });
+  const segs = r?.segments || [];
+  const text = String(r?.text || "").trim();
+  return {
+    text: GHOST.test(text) ? "" : text,
+    lang: language || r?.transcription_info?.language || "",
+    prob: Number(r?.transcription_info?.language_probability ?? 0),
+    // độ chắc chắn của câu nghe được (gần 0 = chắc)
+    score: segs.length ? segs.reduce((a, x) => a + Number(x.avg_logprob ?? -9), 0) / segs.length : -9
+  };
+}
+
+async function whisper(env, want, buf) {
+  if (!env.AI) throw fail("AI binding not configured", 501);
+  const audio = toBase64(buf);
+  let best;
+  if (want !== "auto") best = await whisperOnce(env, audio, want);
+  else {
+    best = await whisperOnce(env, audio);
+    const known = best.lang === "vi" || best.lang === "zh";
+    // đoán ra tiếng khác (yue, ja, en...) hoặc không chắc: nghe lại theo từng tiếng rồi lấy bản chắc hơn
+    if (!known || best.prob < 0.6) {
+      const again = await Promise.all(["vi", "zh"].filter((l) => l !== best.lang).map((l) => whisperOnce(env, audio, l)));
+      const all = (known ? [best] : []).concat(again).filter((x) => x.text);
+      best = all.sort((a, b) => b.score - a.score)[0] || { text: "", lang: "", prob: 0 };
+    }
+  }
+  return { text: best.text, lang: best.lang, prob: best.prob };
+}
+
 export async function stt(env, url, req) {
   const lang = url.searchParams.get("lang") || "";
+  if (lang === "auto" || lang === "vi" || lang === "zh") return whisper(env, lang, await readAudio(req));
   if (!SPEECH_LANGS.has(lang)) throw fail("bad lang");
   const r = await fetch(speechUrl(env, lang), {
     method: "POST",
