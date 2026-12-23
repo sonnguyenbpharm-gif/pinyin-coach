@@ -35,3 +35,25 @@ Chạy lại bản vá trên bản build gốc: `node patches/flashcard.mjs` (c�
 - "Nghe gợi ý" không lật thẻ; "Luyện câu này" mở đúng màn Luyện câu.
 - Chuyển qua lại giữa Thẻ ghi nhớ và Luyện nói được; không có lỗi JS.
 - **Chưa thử trên iPhone thật:** chưa nghe giọng đọc thật và chưa vuốt thật trên Safari.
+
+# Bản 23/12/2026: chia bộ thẻ và sửa lỗi ôn
+
+Chỉ sửa `assets/flashcard.js`; không đổi bản build, `sw.js` hay cấu trúc dữ liệu.
+
+## Lỗi đã sửa
+- Chỉ thẻ đến hạn mới hiện, nên câu chấm xong là biến mất. Nay mọi câu đã lưu đều nằm trong một bộ và mở ôn lại được bất cứ lúc nào.
+- Ôn hết "Ôn tất cả" rồi bấm lại nút đó thì không có gì xảy ra. Nay bắt đầu lượt mới.
+- Bấm "Ôn" ở cuối kho câu thì trang không cuộn lên thẻ. Nay tự cuộn lên.
+- Chọn "Cả hai" thì hai mặt của cùng một câu nằm sát nhau, lộ đáp án. Nay hỏi hết một chiều rồi mới tới chiều kia (trong từng nhóm đến hạn / mới / chưa đến hạn).
+- Câu có trong kho nhưng thiếu thẻ thì không bao giờ được ôn. Nay tự tạo thẻ mới còn thiếu, không đụng thẻ đã có.
+- "Hôm nay đã ôn" chỉ đếm từ lúc mở màn. Nay đếm số thẻ có lần ôn cuối trong ngày.
+
+## Cách chia bộ
+- **Theo thứ tự lưu** (mặc định): cứ 10 câu một bộ, câu lưu trước ở bộ trước. Câu mới lưu vào bộ cuối.
+- **Theo chủ đề:** dùng nhãn lưu kèm câu; không có nhãn thì tra câu trùng pinyin trong bài học của app; còn lại vào "Từ lẻ" / "Câu khác". Mỗi bộ tối đa 10 câu.
+- "Ôn N thẻ đến hạn" gộp mọi bộ; "Câu hay quên" gồm thẻ từng quên và lần chấm cuối là Quên hoặc Khó.
+- Mở bộ: ôn thẻ đến hạn trước, có nút "Ôn cả bộ"; không còn thẻ đến hạn thì ôn cả bộ.
+- Địa chỉ `/review?deck=…` nên bấm Quay lại từ Luyện câu vẫn về đúng bộ. Xoá câu làm các bộ sau dồn lên.
+
+## Đã thử
+Trình duyệt 375×812 với 23 câu giả: chia bộ, chấm Quên/Nhớ, ôn hết bộ, ôn lại, quay lại, hai cách chia, hai chiều, ôn tất cả hai lần, ôn một câu, bù thẻ thiếu. **Chưa thử** iPhone thật và dữ liệu thật của người dùng.

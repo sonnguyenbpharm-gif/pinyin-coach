@@ -16,16 +16,20 @@ import {
   _t as getLibrary,
   W as usePlayer,
   Ft as Card,
-  Nt as Badge,
   Gt as Link,
   Kt as useNavigate,
+  Jt as useSearchParams,
+  _ as TOPICS,
+  c as TOPIC_SETS,
+  g as SENTENCES,
+  m as WORDS,
   Zt as IconVolume,
   fn as IconDone,
 } from './index-Ctw_Wxtz.js'
 
 const React = interop(reactMod(), 1)
 const J = jsxRuntime()
-const { useState, useEffect, useRef, useCallback } = React
+const { useState, useEffect, useRef, useCallback, useMemo } = React
 
 // h(type, props, ...children) — gọn hơn viết jsx() tay
 function h(type, props, ...children) {
@@ -90,6 +94,17 @@ const CSS = `
 .pcfc-show{width:100%;padding:14px;border-radius:16px;font-size:16px;font-weight:600;color:#fff;background:var(--color-brand-600,#15803d);touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .pcfc-show:active{transform:scale(.98)}
 .pcfc-keys{display:none}
+.pcfc-decks{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr))}
+.pcfc-deck{display:block;padding:14px 16px;border-radius:18px;background:#fff;box-shadow:0 0 0 1px var(--color-slate-200,#e2e8f0);touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.pcfc-deck:active{transform:scale(.98)}
+.dark .pcfc-deck{background:var(--color-slate-900,#0f172a);box-shadow:0 0 0 1px var(--color-slate-700,#334155)}
+.pcfc-deck b{font-weight:600}
+.pcfc-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pcfc-pill{flex:none;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;background:#eff6ff;color:#1d4ed8}
+.pcfc-pill.ok{background:#f0fdf4;color:#15803d}
+.dark .pcfc-pill{background:rgba(37,99,235,.2);color:#93c5fd}
+.dark .pcfc-pill.ok{background:rgba(22,163,74,.2);color:#4ade80}
+.pcfc-peek{margin:4px 0 10px;font-size:13px;color:var(--color-slate-500,#64748b);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (hover:hover) and (pointer:fine){.pcfc-keys{display:block}.pcfc-touch{display:none}}
 `
 function useStyle() {
@@ -124,16 +139,131 @@ const isNew = (c) => c.card.state === State.New
 const isLearning = (c) => c.card.state === State.Learning || c.card.state === State.Relearning
 const byDue = (a, b) => +new Date(a.card.due) - +new Date(b.card.due)
 
-function buildQueue(cards, { dir, item, all, newPerDay }) {
-  const skills = SKILLS[dir] || SKILLS.zh
-  let list = cards.filter((c) => skills.includes(c.skill))
-  if (item) return list.filter((c) => c.itemId === item)
-  if (all) return [...list].sort(byDue)
+// ---------------------------------------------------------------- chia bộ
+const DECK_SIZE = 10
+const byCreated = (a, b) => (a.createdAt || 0) - (b.createdAt || 0) || (a.id < b.id ? -1 : 1)
+const isDue = (c, now) => new Date(c.card.due) <= now
+const isHard = (c) => c.lapses > 0 && (c.lastRating === Rating.Again || c.lastRating === Rating.Hard)
+const norm = (t) => (t || '').normalize('NFC').toLowerCase().replace(/[^\p{L}]/gu, '')
+
+// Chủ đề của câu: nhãn lưu kèm câu, không có thì tra câu trùng pinyin trong các bài học của app
+let topicByPy = null
+function topicOf(it) {
+  const tag = (it.tags || []).find((t) => t && t !== 'ai')
+  if (tag) return TOPICS[tag] || tag
+  if (!topicByPy) {
+    topicByPy = new Map()
+    const add = (py, label) => label && !topicByPy.has(norm(py)) && topicByPy.set(norm(py), label)
+    for (const s of TOPIC_SETS) for (const [py] of s.items) add(py, s.label)
+    for (const s of SENTENCES) add(s.py, TOPICS[s.topic])
+    for (const w of WORDS) add(w.py, TOPICS[w.tags && w.tags[0]])
+  }
+  return topicByPy.get(norm(it.py)) || (it.kind === 'word' ? 'Từ lẻ' : 'Câu khác')
+}
+const chunk = (list) => {
+  const out = []
+  for (let i = 0; i < list.length; i += DECK_SIZE) out.push(list.slice(i, i + DECK_SIZE))
+  return out
+}
+// Trả về [{key, name, items}]; khóa bộ nằm trên địa chỉ (?deck=…) nên bấm Quay lại vẫn về đúng bộ
+function buildDecks(lib, group) {
+  const list = [...lib].sort(byCreated)
+  if (group !== 'topic') return chunk(list).map((items, i) => ({ key: 's' + (i + 1), name: 'Bộ ' + (i + 1), items }))
+  const topics = new Map()
+  for (const it of list) {
+    const t = topicOf(it)
+    topics.has(t) ? topics.get(t).push(it) : topics.set(t, [it])
+  }
+  const last = (t) => (t === 'Từ lẻ' || t === 'Câu khác' ? 1 : 0)
+  return [...topics]
+    .sort((a, b) => last(a[0]) - last(b[0]) || b[1].length - a[1].length)
+    .flatMap(([t, items]) => {
+      const parts = chunk(items)
+      return parts.map((p, i) => ({ key: 't:' + t + ':' + (i + 1), name: parts.length > 1 ? `${t} ${i + 1}` : t, items: p }))
+    })
+}
+const findDeck = (lib, key) => buildDecks(lib, key.startsWith('t:') ? 'topic' : 'saved').find((d) => d.key === key)
+
+// Câu có trong kho nhưng thiếu thẻ (ví dụ đồng bộ dở) → tạo thẻ mới đúng cấu trúc của app, không đụng thẻ đã có
+async function addMissingCards(lib, cards) {
+  const have = new Set(cards.map((c) => c.id))
+  const add = []
+  for (const it of lib)
+    for (const skill of ['listen', 'recall']) {
+      const id = `${it.id}:${skill}`
+      if (have.has(id)) continue
+      const card = { due: new Date(), stability: 0, difficulty: 0, elapsed_days: 0, scheduled_days: 0, reps: 0, lapses: 0, learning_steps: 0, state: State.New, last_review: undefined }
+      add.push({ id, itemId: it.id, skill, card, reps: 0, lapses: 0 })
+    }
+  if (!add.length) return cards
+  const db = await new Promise((res, rej) => {
+    const r = indexedDB.open('pinyin-coach')
+    r.onsuccess = () => res(r.result)
+    r.onerror = () => rej(r.error)
+  })
+  try {
+    await new Promise((res, rej) => {
+      const tx = db.transaction('cards', 'readwrite')
+      for (const c of add) tx.objectStore('cards').add(c)
+      tx.oncomplete = res
+      tx.onerror = tx.onabort = () => rej(tx.error)
+    })
+  } finally {
+    db.close()
+  }
+  return getAllCards()
+}
+async function loadAll() {
+  const [lib, cards] = await Promise.all([getLibrary(), getAllCards()])
+  const ids = new Set(lib.map((x) => x.id))
+  let full = cards
+  try {
+    full = await addMissingCards(lib, cards)
+  } catch {} // không ghi được thì vẫn ôn các thẻ đang có
+  return { lib, cards: full.filter((c) => ids.has(c.itemId)) }
+}
+
+// Thứ tự: thẻ đến hạn đã học → thẻ mới (theo thứ tự lưu) → thẻ chưa đến hạn.
+// "Cả hai": hỏi hết một chiều rồi mới tới chiều kia, để hai mặt của cùng một câu không nằm sát nhau.
+function sortQueue(list, map, now) {
+  const rank = (c) => (isNew(c) ? 1 : isDue(c, now) ? 0 : 2)
+  const side = (c) => (c.skill === 'recall' ? 1 : 0)
+  return [...list].sort(
+    (a, b) => rank(a) - rank(b) || side(a) - side(b) || (isNew(a) ? byCreated(map[a.itemId], map[b.itemId]) : byDue(a, b)),
+  )
+}
+function buildQueue({ lib, cards }, { dir, item, all, deck, whole }) {
   const now = new Date()
-  const due = list.filter((c) => new Date(c.card.due) <= now)
-  const old = due.filter((c) => !isNew(c)).sort(byDue)
-  const fresh = due.filter(isNew) // mọi câu đã lưu đều vào ôn, không giới hạn thẻ mới mỗi ngày
-  return [...old, ...fresh]
+  const map = Object.fromEntries(lib.map((x) => [x.id, x]))
+  let list = cards.filter((c) => (SKILLS[dir] || SKILLS.zh).includes(c.skill))
+  let name = 'Tất cả câu đã lưu'
+  let partial = false // bộ còn thẻ chưa đến hạn không nằm trong lượt này
+  if (item) {
+    list = list.filter((c) => c.itemId === item)
+    name = 'Ôn một câu'
+  } else if (deck === 'due') {
+    list = list.filter((c) => isDue(c, now))
+    name = 'Thẻ đến hạn'
+  } else if (deck === 'hard') {
+    list = list.filter(isHard)
+    name = 'Câu hay quên'
+  } else if (!all) {
+    const d = findDeck(lib, deck)
+    const ids = new Set(d ? d.items.map((x) => x.id) : [])
+    list = list.filter((c) => ids.has(c.itemId))
+    name = d ? d.name : 'Bộ này không còn'
+    const due = list.filter((c) => isDue(c, now))
+    // còn thẻ đến hạn thì ôn thẻ đến hạn trước; hết rồi (hoặc chọn "Cả bộ") thì ôn cả bộ
+    if (due.length && !whole) {
+      partial = due.length < list.length
+      list = due
+    }
+  }
+  return { map, name, partial, queue: sortQueue(list, map, now) }
+}
+const reviewedToday = (cards) => {
+  const t = new Date().toDateString()
+  return cards.filter((c) => c.card.last_review && new Date(c.card.last_review).toDateString() === t).length
 }
 
 function ModeSwitch({ mode, onMode }) {
@@ -146,9 +276,150 @@ function ModeSwitch({ mode, onMode }) {
 }
 export { ModeSwitch }
 
-export default function Flashcards({ item, all, settings, onMode }) {
+const Seg = ({ label, options, value, onChange }) =>
+  h(
+    'div',
+    { className: 'pcfc-seg', role: 'group', 'aria-label': label },
+    options.map(([k, text]) => h('button', { key: k, type: 'button', 'aria-pressed': value === k, onClick: () => onChange(k) }, text)),
+  )
+
+export default function Flashcards(props) {
   useStyle()
-  const [dir, setDir] = useState(() => localStorage.getItem('pc-fc-dir') || 'zh')
+  const [params] = useSearchParams()
+  const deck = params.get('deck')
+  const [dir, setDirState] = useState(() => localStorage.getItem('pc-fc-dir') || 'zh')
+  const setDir = (d) => {
+    localStorage.setItem('pc-fc-dir', d)
+    setDirState(d)
+  }
+  const top = useRef(null)
+  // Mỗi lần bấm một liên kết, router đổi khóa này, kể cả khi địa chỉ giữ nguyên → bấm "Ôn tất cả ngay" lần nữa vẫn chạy lại
+  const nav = (window.history.state && window.history.state.key) || ''
+  const studying = props.item || props.all || deck
+  // Bấm "Ôn" ở cuối kho câu: đưa màn hình về thẻ
+  useEffect(() => {
+    if (studying && top.current && top.current.getBoundingClientRect().top < 0) top.current.scrollIntoView({ block: 'start' })
+  }, [nav, studying])
+  return h(
+    'div',
+    { ref: top, style: { scrollMarginTop: '5rem' } },
+    studying ? h(Study, { ...props, key: [props.item, props.all, deck, nav].join('|'), deck, dir, setDir }) : h(DeckList, { ...props, dir, setDir }),
+  )
+}
+
+// ---------------------------------------------------------------- danh sách bộ
+function DeckList({ onMode, dir, setDir }) {
+  const [data, setData] = useState(null)
+  const [group, setGroup] = useState(() => localStorage.getItem('pc-fc-group') || 'saved')
+  useEffect(() => {
+    let live = true
+    loadAll().then((d) => live && setData(d))
+    return () => {
+      live = false
+    }
+  }, [])
+  const view = useMemo(() => {
+    if (!data) return null
+    const now = new Date()
+    const cards = data.cards.filter((c) => SKILLS[dir].includes(c.skill))
+    const by = new Map()
+    for (const c of cards) by.has(c.itemId) ? by.get(c.itemId).push(c) : by.set(c.itemId, [c])
+    const decks = buildDecks(data.lib, group).map((d) => {
+      const own = d.items.map((x) => by.get(x.id) || [])
+      return {
+        ...d,
+        due: own.filter((cs) => cs.some((c) => isDue(c, now))).length,
+        known: own.filter((cs) => cs.length && cs.every((c) => c.card.state === State.Review)).length,
+      }
+    })
+    return { decks, due: cards.filter((c) => isDue(c, now)).length, hard: cards.filter(isHard).length, today: reviewedToday(data.cards) }
+  }, [data, group, dir])
+
+  const chooseGroup = (g) => {
+    localStorage.setItem('pc-fc-group', g)
+    setGroup(g)
+  }
+  const head = h(
+    'div',
+    { className: 'flex flex-wrap items-end justify-between gap-2' },
+    h(
+      'div',
+      null,
+      h('h1', { className: 'text-2xl font-semibold tracking-tight' }, 'Ôn tập'),
+      h('p', { className: 'text-sm text-slate-500' }, view ? `${data.lib.length} câu và từ đã lưu · hôm nay đã ôn ${view.today} thẻ` : 'Đang tải…'),
+    ),
+    h(ModeSwitch, { mode: 'flash', onMode }),
+  )
+  if (!view) return h('div', { className: 'space-y-4' }, head)
+  if (!data.lib.length)
+    return h(
+      'div',
+      { className: 'space-y-4' },
+      head,
+      h(
+        Card,
+        { className: 'p-8 text-center text-sm text-slate-500' },
+        'Chưa có câu nào. Vào Luyện câu, bấm nút dấu trang cạnh câu để lưu; câu sẽ tự vào bộ thẻ ở đây.',
+      ),
+    )
+  const go = (key) => '/review?deck=' + encodeURIComponent(key)
+  return h(
+    'div',
+    { className: 'space-y-4' },
+    head,
+    h(Seg, { label: 'Chiều thẻ', options: DIRS, value: dir, onChange: setDir }),
+    view.due > 0
+      ? h(Link, { to: go('due'), className: 'pcfc-show block text-center' }, `Ôn ${view.due} thẻ đến hạn`)
+      : h('p', { className: 'text-sm text-slate-500' }, 'Hôm nay không còn thẻ đến hạn. Bạn vẫn mở được từng bộ để ôn thêm.'),
+    view.hard > 0 &&
+      h(
+        Link,
+        { to: go('hard'), className: 'pcfc-deck' },
+        h('div', { className: 'pcfc-row' }, h('b', null, 'Câu hay quên'), h('span', { className: 'pcfc-pill' }, view.hard, ' thẻ')),
+      ),
+    h(
+      'div',
+      { className: 'flex flex-wrap items-center justify-between gap-2' },
+      h('h2', { className: 'font-semibold' }, 'Các bộ thẻ'),
+      h(Seg, {
+        label: 'Cách chia bộ',
+        options: [
+          ['saved', 'Theo thứ tự lưu'],
+          ['topic', 'Theo chủ đề'],
+        ],
+        value: group,
+        onChange: chooseGroup,
+      }),
+    ),
+    h(
+      'div',
+      { className: 'pcfc-decks' },
+      view.decks.map((d) =>
+        h(
+          Link,
+          { key: d.key, to: go(d.key), className: 'pcfc-deck' },
+          h(
+            'div',
+            { className: 'pcfc-row' },
+            h('b', null, d.name),
+            d.due ? h('span', { className: 'pcfc-pill' }, d.due, ' cần ôn') : h('span', { className: 'pcfc-pill ok' }, 'Xong hôm nay'),
+          ),
+          h('div', { className: 'pinyin pcfc-peek' }, d.items.slice(0, 3).map((x) => x.py || x.hz).join(' · ')),
+          h('div', { className: 'pcfc-bar' }, h('div', { style: { width: (d.known / d.items.length) * 100 + '%' } })),
+          h('div', { className: 'pcfc-hint', style: { marginTop: '6px' } }, `Đã nhớ ${d.known}/${d.items.length}`),
+        ),
+      ),
+    ),
+  )
+}
+
+// ---------------------------------------------------------------- ôn một bộ
+function Study({ item, all, deck, onMode, dir, setDir }) {
+  const [whole, setWhole] = useState(false)
+  const [round, setRound] = useState(0)
+  const [name, setName] = useState('')
+  const [next, setNext] = useState(null)
+  const [partial, setPartial] = useState(false)
   const [items, setItems] = useState(null)
   const [queue, setQueue] = useState(null)
   const [total, setTotal] = useState(0)
@@ -165,21 +436,27 @@ export default function Flashcards({ item, all, settings, onMode }) {
 
   useEffect(() => {
     let live = true
-    ;(async () => {
-      const [lib, cards] = await Promise.all([getLibrary(), getAllCards()])
+    loadAll().then((data) => {
       if (!live) return
-      const map = Object.fromEntries(lib.map((x) => [x.id, x]))
-      const q = buildQueue(cards, { dir, item, all, newPerDay: settings.newPerDay }).filter((c) => map[c.itemId])
-      setItems(map)
-      setQueue(q)
-      setTotal(q.length)
+      const q = buildQueue(data, { dir, item, all, deck, whole })
+      if (deck && /^[st]/.test(deck)) {
+        const decks = buildDecks(data.lib, deck.startsWith('t:') ? 'topic' : 'saved')
+        const i = decks.findIndex((d) => d.key === deck)
+        setNext(i >= 0 ? decks[i + 1] || null : null)
+      }
+      setItems(q.map)
+      setName(q.name)
+      setPartial(q.partial)
+      setQueue(q.queue)
+      setTotal(q.queue.length)
+      setDone(0)
       setFlipped(false)
       setSeen(false)
-    })()
+    })
     return () => {
       live = false
     }
-  }, [dir, item, all, settings.newPerDay])
+  }, [dir, item, all, deck, whole, round])
 
   const cur = queue && queue[0]
   const it = cur && items[cur.itemId]
@@ -285,11 +562,14 @@ export default function Flashcards({ item, all, settings, onMode }) {
     flip()
   }
 
-  const chooseDir = (d) => {
-    localStorage.setItem('pc-fc-dir', d)
-    setItems(null)
+  const restart = () => {
     setQueue(null)
-    setDone(0)
+    setWhole(true)
+    setRound((n) => n + 1)
+  }
+  const chooseDir = (d) => {
+    if (d === dir) return
+    setQueue(null)
     setDir(d)
   }
 
@@ -302,47 +582,36 @@ export default function Flashcards({ item, all, settings, onMode }) {
       h(
         'div',
         null,
-        h('h1', { className: 'text-2xl font-semibold tracking-tight' }, 'Ôn tập'),
-        h('p', { className: 'text-sm text-slate-500' }, 'Thẻ ghi nhớ · lặp lại ngắt quãng (FSRS). Hôm nay đã ôn ', done, ' thẻ.'),
+        h(Link, { to: '/review', className: 'text-sm font-medium text-brand-600' }, '‹ Tất cả bộ thẻ'),
+        h('h1', { className: 'text-2xl font-semibold tracking-tight' }, name || 'Ôn tập'),
       ),
       h(ModeSwitch, { mode: 'flash', onMode }),
     ),
     h(
       'div',
       { className: 'flex flex-wrap items-center justify-between gap-2' },
-      h(
-        'div',
-        { className: 'pcfc-seg', role: 'group', 'aria-label': 'Chiều thẻ' },
-        DIRS.map(([k, label]) => h('button', { key: k, type: 'button', 'aria-pressed': dir === k, onClick: () => chooseDir(k) }, label)),
-      ),
+      h(Seg, { label: 'Chiều thẻ', options: DIRS, value: dir, onChange: chooseDir }),
       queue && queue.length > 0 && h(Counts, { queue }),
+      queue && queue.length > 0 && partial && h('button', { type: 'button', className: 'text-sm font-medium text-brand-600', onClick: restart }, 'Ôn cả bộ'),
     ),
   )
 
   if (!queue) return h('div', { className: 'space-y-4' }, header, h('div', { className: 'p-8 text-slate-400' }, 'Đang tải…'))
 
   if (!cur) {
-    const empty = !Object.keys(items).length
     return h(
       'div',
       { className: 'space-y-4' },
       header,
       h(
         Card,
-        { className: 'flex flex-col items-center gap-3 p-8 text-center' },
+        { className: 'flex flex-col items-center gap-4 p-8 text-center' },
         h(IconDone, { size: 32, className: 'text-brand-600' }),
-        h('div', { className: 'text-lg font-semibold' }, done ? 'Đã ôn xong các thẻ đến hạn' : 'Chưa có thẻ nào đến hạn'),
-        h(
-          'p',
-          { className: 'text-sm text-slate-500' },
-          empty
-            ? 'Luyện một câu rồi bấm “Lưu câu” để đưa vào kho ôn tập.'
-            : done
-              ? `Bạn vừa ôn ${done} thẻ. Lịch ôn tiếp theo đã được FSRS sắp xếp.`
-              : 'Các câu vẫn nằm trong kho; ôn thêm lúc nào cũng được.',
-        ),
-        !empty && !all && h(Link, { to: '/review?all=1', className: 'text-sm font-medium text-brand-600' }, 'Ôn tất cả ngay'),
-        (all || item) && h(Link, { to: '/review', className: 'text-sm font-medium text-brand-600' }, 'Về thẻ đến hạn'),
+        h('div', { className: 'text-lg font-semibold' }, done ? 'Xong bộ này' : 'Không có thẻ nào ở đây'),
+        done > 0 && h('p', { className: 'text-sm text-slate-500' }, `Bạn vừa chấm ${done} lượt. Lịch ôn lại đã được tự xếp.`),
+        next && h(Link, { to: '/review?deck=' + encodeURIComponent(next.key), className: 'pcfc-show block' }, 'Học tiếp: ' + next.name),
+        done > 0 && deck !== 'due' && deck !== 'hard' && h('button', { type: 'button', className: 'pcfc-speak pcfc-learn', onClick: restart }, 'Ôn lại từ đầu'),
+        h(Link, { to: '/review', className: 'text-sm font-medium text-brand-600' }, 'Về danh sách bộ'),
       ),
     )
   }
