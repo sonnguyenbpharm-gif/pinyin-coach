@@ -108,12 +108,34 @@ function openDB() {
 const done = (tx) => new Promise((res, rej) => ((tx.oncomplete = res), (tx.onerror = tx.onabort = () => rej(tx.error))))
 const req = (r) => new Promise((res, rej) => ((r.onsuccess = () => res(r.result)), (r.onerror = () => rej(r.error))))
 
-async function readAll(db, store) {
-  const tx = db.transaction(store, 'readonly')
-  const os = tx.objectStore(store)
-  const [keys, vals] = await Promise.all([req(os.getAllKeys()), req(os.getAll())])
-  return keys.map((k, i) => [k, vals[i]])
+// đọc từng trang 200 bản ghi để không khóa màn hình
+async function* readAll(db, store) {
+  for (let last; ; ) {
+    const os = db.transaction(store, 'readonly').objectStore(store)
+    const range = last === undefined ? undefined : IDBKeyRange.lowerBound(last, true)
+    const [keys, vals] = await Promise.all([req(os.getAllKeys(range, 200)), req(os.getAll(range, 200))])
+    for (let i = 0; i < keys.length; i++) yield [keys[i], vals[i]]
+    if (keys.length < 200) return
+    last = keys[keys.length - 1]
+  }
 }
+// ghi nhớ store nào app vừa sửa: đồng bộ chỉ đọc lại store đó (lần đầu sau khi mở app: đọc hết)
+const dirty = new Set(STORES)
+const own = new WeakSet() // giao dịch của chính sync.js khi kéo dữ liệu về
+for (const m of ['put', 'add', 'delete', 'clear']) {
+  const f = IDBObjectStore.prototype[m]
+  IDBObjectStore.prototype[m] = function (...a) {
+    if (!own.has(this.transaction)) dirty.add(this.name)
+    return f.apply(this, a)
+  }
+}
+// nhường máy cho giao diện; đang ẩn app thì chạy thẳng để kịp gửi trước khi iPhone dừng trang
+const breathe = () =>
+  new Promise((r) => {
+    const c = new MessageChannel()
+    c.port1.onmessage = () => (c.port1.close(), r())
+    c.port2.postMessage(0)
+  })
 
 // ------------------------------------------------------------ gọi máy chủ
 async function api(path, body) {
@@ -135,18 +157,22 @@ const syncKey = (store, key, map) => {
   return map[store + '|' + key] || deviceId() + ':' + key
 }
 let running = null
+let runningPull = false
 let state = { status: 'idle', at: 0, error: '' }
 const emit = () => window.dispatchEvent(new CustomEvent('pc-sync', { detail: state }))
 
 async function pullAll(db) {
-  const hash = ls.get(LS.hash, {})
-  const map = ls.get(LS.map, {})
+  let hash = null // chỉ đọc khi có bản ghi mới
+  let map = null
   let since = ls.get(LS.since, 0)
   let changed = 0
   for (let page = 0; page < 200; page++) {
     const { recs, next, more } = await api('/sync/pull', { since })
     if (recs.length) {
+      hash ||= ls.get(LS.hash, {})
+      map ||= ls.get(LS.map, {})
       const tx = db.transaction(STORES, 'readwrite')
+      own.add(tx)
       for (const r of recs) {
         if (!STORES.includes(r.s)) continue
         const os = tx.objectStore(r.s)
@@ -179,18 +205,36 @@ async function pullAll(db) {
     ls.set(LS.since, since)
     if (!more) break
   }
-  ls.set(LS.hash, hash)
-  ls.set(LS.map, map)
+  if (hash) {
+    ls.set(LS.hash, hash)
+    ls.set(LS.map, map)
+  }
   return changed
 }
 
 async function pushAll(db) {
+  const stores = STORES.filter((s) => dirty.has(s))
+  if (!stores.length) return 0
+  for (const s of stores) dirty.delete(s) // app ghi tiếp trong lúc đẩy → được đánh dấu lại, lần sau đẩy
+  try {
+    return await pushStores(db, stores)
+  } catch (e) {
+    for (const s of stores) dirty.add(s)
+    throw e
+  }
+}
+async function pushStores(db, stores) {
+  let t = performance.now()
   const hash = ls.get(LS.hash, {})
   const map = ls.get(LS.map, {})
   const seen = new Set()
   const out = []
-  for (const store of STORES) {
-    for (const [key, val] of await readAll(db, store)) {
+  for (const store of stores) {
+    for await (const [key, val] of readAll(db, store)) {
+      if (performance.now() - t > 8 && !document.hidden) {
+        await breathe()
+        t = performance.now()
+      }
       const hk = store + '|' + JSON.stringify(key)
       seen.add(hk)
       let e
@@ -208,6 +252,7 @@ async function pushAll(db) {
     if (seen.has(hk)) continue
     const i = hk.indexOf('|')
     const store = hk.slice(0, i)
+    if (!stores.includes(store)) continue
     const key = JSON.parse(hk.slice(i + 1))
     out.push({ hk, h: null, rec: { s: store, k: syncKey(store, key, map), del: 1 } })
   }
@@ -231,7 +276,9 @@ async function wipeLocal(db) {
 async function syncOnce({ pullOnly = false } = {}) {
   const c = cloud()
   if (!c.user || !c.key) return { skipped: true }
+  if (running && runningPull && !pullOnly) return running.catch(() => {}).then(() => syncOnce())
   if (running) return running
+  runningPull = pullOnly
   running = (async () => {
     state = { ...state, status: 'syncing' }
     emit()
@@ -282,8 +329,12 @@ const timeout = (ms) => new Promise((r) => setTimeout(r, ms))
 async function boot() {
   // lần đầu trên máy (chưa từng đồng bộ): chờ kéo dữ liệu về rồi mới mở app, tối đa 8 giây
   const first = !ls.get(LS.since)
+  let touched = 0 // lần chạm gần nhất
+  for (const t of ['pointerdown', 'click', 'keydown']) addEventListener(t, () => (touched = Date.now()), { capture: true, passive: true })
+  const start = syncOnce({ pullOnly: true })
+  let late = false // app mở trước khi kéo xong
   try {
-    await Promise.race([syncOnce({ pullOnly: true }), timeout(first ? 8000 : 2500)])
+    late = await Promise.race([start.then(() => false), timeout(first ? 8000 : 300).then(() => true)])
   } catch {}
   await import('./assets/index-Ctw_Wxtz.js')
   setTimeout(() => syncOnce().then((r) => r && r.pulled && refresh(false)).catch(() => {}), 3000)
@@ -292,14 +343,14 @@ async function boot() {
     const a = document.activeElement
     return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)
   }
-  const refresh = (auto) => {
+  const refresh = (auto, text = 'Có dữ liệu mới từ máy khác') => {
     if (auto && !busy()) return location.reload()
     if (document.getElementById('pc-sync-bar')) return
     const bar = document.createElement('div')
     bar.id = 'pc-sync-bar'
     bar.style.cssText =
       'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));z-index:9999;display:flex;gap:10px;align-items:center;padding:10px 14px;border-radius:14px;background:#0f172a;color:#fff;font:14px system-ui;box-shadow:0 6px 20px rgba(0,0,0,.25)'
-    bar.innerHTML = '<span>Có dữ liệu mới từ máy khác</span>'
+    bar.innerHTML = `<span>${text}</span>`
     const b = document.createElement('button')
     b.textContent = 'Cập nhật'
     b.style.cssText = 'background:#16a34a;color:#fff;border:0;border-radius:10px;padding:6px 12px;font:600 14px system-ui'
@@ -307,6 +358,7 @@ async function boot() {
     bar.appendChild(b)
     document.body.appendChild(bar)
   }
+  if (late) start.then((r) => r && r.pulled && refresh(!touched)).catch(() => {})
   setInterval(() => {
     if (document.visibilityState !== 'visible') return
     syncOnce()
@@ -317,10 +369,13 @@ async function boot() {
   // quay lại app → kéo ngay, có dữ liệu mới thì tải lại
   document.addEventListener('visibilitychange', () => {
     const vis = document.visibilityState === 'visible'
+    const at = Date.now()
+    if (vis) navigator.serviceWorker?.controller?.postMessage('pc-check') // app mở sẵn lâu ngày vẫn nhận được bản mới
     syncOnce()
-      .then((r) => vis && r && r.pulled && refresh(true))
+      .then((r) => vis && r && r.pulled && refresh(touched < at)) // đã chạm vào app thì chỉ báo, không tự tải lại
       .catch(() => {})
   })
+  navigator.serviceWorker?.addEventListener('message', (e) => e.data === 'pc-update' && refresh(false, 'Có bản mới của app'))
   window.addEventListener('pagehide', () => syncOnce().catch(() => {}))
   window.addEventListener('online', () => syncOnce().catch(() => {}))
   // vừa đăng nhập trong app: kéo dữ liệu tài khoản về rồi tải lại để app đọc
