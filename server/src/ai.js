@@ -111,6 +111,8 @@ export async function stt(env, url, req) {
   const lang = url.searchParams.get("lang") || "";
   if (lang === "auto" || lang === "vi" || lang === "zh") return whisper(env, lang, await readAudio(req));
   if (!SPEECH_LANGS.has(lang)) throw fail("bad lang");
+  // app bản cũ còn lưu trên máy vẫn gọi mã tiếng của Azure: chưa có khóa thì nghe bằng Whisper
+  if (!env.SPEECH_KEY) return whisper(env, lang.slice(0, 2), await readAudio(req));
   const r = await fetch(speechUrl(env, lang), {
     method: "POST",
     headers: { "Ocp-Apim-Subscription-Key": env.SPEECH_KEY, "Content-Type": "audio/wav; codecs=audio/pcm; samplerate=16000" },
@@ -125,6 +127,7 @@ export async function assess(env, url, req) {
   const lang = url.searchParams.get("lang") || "";
   const ref = (url.searchParams.get("ref") || "").trim();
   if (lang !== "zh-TW" && lang !== "zh-CN") throw fail("bad lang");
+  if (!env.SPEECH_KEY) throw fail("Bạn đang mở bản cũ của app. Đóng hẳn app rồi mở lại để chấm phát âm bằng bản mới.", 501);
   if (!ref || ref.length > 200) throw fail("reference text must be 1-200 characters");
   const cfg = { ReferenceText: ref, GradingSystem: "HundredMark", Granularity: "Phoneme", Dimension: "Comprehensive", EnableMiscue: "True" };
   const b64 = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(cfg))));

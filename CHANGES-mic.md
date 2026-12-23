@@ -30,3 +30,8 @@ node patches/mic-tu-nhan.mjs     # sau patches/iphone-lag.mjs
 ## Chưa thử
 - Whisper thật: độ chính xác và thời gian trả lời với giọng người Việt nói tiếng Trung, câu ngắn. Các ngưỡng 0,6 và 0,9 giây là giá trị ban đầu.
 - iPhone thật: micro Safari, ngưỡng tự dừng ở chỗ ồn.
+
+## Sửa lỗi "speech not configured", 23/12/2026
+- Mic bản cũ, khi hỏi đồng ý gửi giọng, đã lưu luôn `voice: true` trong `pc-cloud`. Máy nào từng dùng mic cũ đều hiện khung "Chấm bằng AI (Azure)", trong khi máy chủ không có khóa Azure. Nay Luyện câu luôn dùng khung chấm trên máy.
+- App bản cũ còn lưu trên điện thoại gọi `/stt?lang=vi-VN|zh-TW|zh-CN` (Azure). Máy chủ chưa có khóa Azure thì nay nghe bằng Whisper; `/assess` báo rõ cần mở lại app để lấy bản mới.
+- Đã tái hiện lỗi trên bản production cũ và thấy hết lỗi trên bản sửa (Chrome, micro giả, máy chủ giả).
