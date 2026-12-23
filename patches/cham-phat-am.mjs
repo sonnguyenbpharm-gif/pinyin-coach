@@ -1,6 +1,7 @@
 // Chấm phát âm bằng Pronunciada (chạy từ thư mục gốc repo, sau mic-tu-nhan.mjs: node patches/cham-phat-am.mjs)
 // - assets/pron-check.js (giao diện), pron-target.js (bản mẫu âm), pron-judge.js (nhận xét), vendor/pronunciada (máy chấm)
-// - Luyện câu: khung này thay chỗ khung "Chấm bằng AI (Azure)" khi chưa cài Azure
+// - Luyện câu: khung này luôn thay khung "Chấm bằng AI (Azure)", kể cả khi công tắc Azure đang bật: máy chủ không cài
+//   Azure nên khung cũ chỉ báo "speech not configured"
 // - Thẻ ghi nhớ: sửa thẳng trong assets/flashcard.js
 // - window.__pcHear: Whisper trên máy chủ của app (/stt?lang=zh) nghe cả câu, đổi sang chữ giản thể và Pinyin
 // Chạy lại nhiều lần không sao.
@@ -13,7 +14,7 @@ for (const [a, b] of [
     'function sg({blob:e,hz:t,syllables:n,labels:r,std:i,toneChecks:a}){',
     'window.__pcSimp=async e=>(await S9(),C9(e));window.__pcHear=async e=>{let[t]=await Promise.all([yc(e,`zh`),S9(),p_()]),n=C9(String(t?.text||``)).trim();return{hz:n,py:r1(n)}};function __PCW(p){let[C,S]=v.useState(()=>window.__pcPronCheck||null);v.useEffect(()=>{C||import(`./pron-check.js`).then(m=>S(()=>m.default)).catch(()=>{})},[]);return C?N.jsx(C,p):null}function sg({blob:e,hz:t,py:__py,syllables:n,labels:r,std:i,toneChecks:a}){',
   ],
-  ['!c)return null;let u=async()=>{s({busy:!0});try{let n=await bc(', '!c)return N.jsx(__PCW,{blob:e,hz:t,py:__py});let u=async()=>{s({busy:!0});try{let n=await bc('],
+  ['!c)return null;let u=async()=>{s({busy:!0});try{let n=await bc(', '!0)return N.jsx(__PCW,{blob:e,hz:t,py:__py});let u=async()=>{s({busy:!0});try{let n=await bc('],
   // khung mới lên trước; nhận xét cũ (chỉ đo hướng cao độ) thu vào mục chi tiết, để không có hai lời chấm trái nhau
   [
     'T&&N.jsx(Tg,{take:T,prev:E,issues:ee,labels:u,syllables:t,onRefSeg:ne,onMySeg:re}),T&&N.jsx(sg,{blob:T.blob,hz:e,syllables:t,labels:u,std:s.standard,toneChecks:T.result?.checks}),',

@@ -28,3 +28,6 @@ node patches/cham-phat-am.mjs     # sau patches/mic-tu-nhan.mjs
 
 ## Chưa thử
 - iPhone thật: micro, bộ nhớ khi chạy mô hình, thời gian chấm. Giọng người Việt. Whisper thật với tiếng Trung.
+
+## Sửa lỗi 23/12/2026: "speech not configured"
+Máy nào đang bật công tắc "gửi bản thu lên Azure" trong Cài đặt thì Luyện câu vẫn hiện khung Azure cũ, mà máy chủ không cài Azure nên lần nào cũng lỗi. Nay luôn dùng khung mới; công tắc đó không còn tác dụng với phần chấm.
