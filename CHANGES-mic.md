@@ -44,3 +44,13 @@ node patches/mic-thu-lai.mjs     # sau patches/cham-phat-am.mjs
 - Lỗi mở micro tạm thời thì tự thử lại một lần. Vẫn lỗi thì hiện kèm tên lỗi.
 - Áp dụng cho mọi chỗ thu âm: Luyện câu, mic nhập câu, Thẻ ghi nhớ.
 - Đã thử trên Chrome có giả lập quy tắc trên của Safari: bản cũ lỗi, bản mới thu lại được. Chưa thử trên iPhone thật.
+
+## Mic nhạy hơn, 23/12/2026
+```
+node patches/mic-nhay.mjs     # sau patches/mic-thu-lai.mjs
+```
+- Thu xong mà tiếng nhỏ thì tăng âm lượng (tối đa 20 lần, không để vỡ tiếng) trước khi nghe lại, chấm phát âm, nhận câu. Im lặng hoặc tiếng đã đủ to thì giữ nguyên bản thu.
+- Mic nhập câu chỉ hiện "Đang nghe…" khi mic đã mở thật; trước đó hiện "Đang mở micro…". Bản cũ hiện sớm nên dễ mất chữ đầu câu.
+- Ngưỡng nhận ra tiếng nói hạ từ 0,012 xuống 0,0025, vẫn so với tiếng ồn xung quanh (gấp 3).
+- Bản thu được tăng âm lượng lưu dạng WAV 24 kHz, khoảng 48 KB mỗi giây.
+- Đã thử trên Chromium, mic và máy chủ giả, 7 tình huống (rất nhỏ, nhỏ, vừa, to, phòng ồn, im lặng). Chưa thử trên iPhone thật.
