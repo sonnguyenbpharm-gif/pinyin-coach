@@ -25,6 +25,7 @@ import {
   Zt as IconVolume,
   fn as IconDone,
 } from './index-Ctw_Wxtz.js'
+import PronCheck from './pron-check.js'
 
 const React = interop(reactMod(), 1)
 const J = jsxRuntime()
@@ -927,6 +928,7 @@ function Study({ item, all, deck, nav, resume, onMode, dir, setDir }) {
           ),
           h('p', { className: 'pcfc-hint text-center pcfc-touch' }, 'Chạm thẻ để lật qua lại · chấm điểm mới sang thẻ mới · vuốt trái = Quên, phải = Nhớ'),
           h('p', { className: 'pcfc-hint text-center pcfc-keys' }, 'Space lật qua lại · 1 Quên · 2 Khó · 3 Nhớ · 4 Dễ · R nghe · L luyện câu'),
+          it.py && h(PronCheck, { key: cur.id + ':' + done, py: it.py, hz: it.hz, title: 'Đọc thử thẻ này' }),
         )
       : h(
           'div',
