@@ -19,7 +19,6 @@ import {
   Gt as Link,
   Kt as useNavigate,
   Jt as useSearchParams,
-  _ as TOPICS,
   c as TOPIC_SETS,
   g as SENTENCES,
   m as WORDS,
@@ -104,6 +103,9 @@ const CSS = `
 .pcfc-pill.ok{background:#f0fdf4;color:#15803d}
 .dark .pcfc-pill{background:rgba(37,99,235,.2);color:#93c5fd}
 .dark .pcfc-pill.ok{background:rgba(22,163,74,.2);color:#4ade80}
+.pcfc-topic{display:flex;align-items:center;justify-content:center;gap:8px;font-size:13px;color:var(--color-slate-500,#64748b)}
+.pcfc-topic select{font-size:16px;padding:6px 10px;border-radius:12px;color:inherit;background:var(--color-slate-100,#f1f5f9)}
+.dark .pcfc-topic select{background:var(--color-slate-800,#1e293b)}
 .pcfc-peek{margin:4px 0 10px;font-size:13px;color:var(--color-slate-500,#64748b);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (hover:hover) and (pointer:fine){.pcfc-keys{display:block}.pcfc-touch{display:none}}
 `
@@ -146,20 +148,128 @@ const isDue = (c, now) => new Date(c.card.due) <= now
 const isHard = (c) => c.lapses > 0 && (c.lastRating === Rating.Again || c.lastRating === Rating.Hard)
 const norm = (t) => (t || '').normalize('NFC').toLowerCase().replace(/[^\p{L}]/gu, '')
 
-// Chủ đề của câu: nhãn lưu kèm câu, không có thì tra câu trùng pinyin trong các bài học của app
+// Chủ đề, xếp từ dễ đến khó. [tên, nhãn sẵn có trong app, từ khóa chắc (2 điểm), từ khóa phụ (1 điểm)]
+// Từ khóa tiếng Việt khớp nguyên từ trong nghĩa; chữ Hán (giản | phồn) khớp trong câu gốc.
+const TOPIC_RULES = [
+  ['Chào hỏi', 'chao-hoi|Chào hỏi',
+    'xin chào|chào|rất vui được|chúc mừng|năm mới|认识你|認識你|见到你|見到你|新年快乐|新年快樂|tạm biệt|hẹn gặp lại|gặp lại|xin lỗi|không có gì|không sao|chúc ngủ ngon|chào mừng|你好|您好|再见|再見|对不起|對不起|没关系|沒關係|不客气|不客氣|欢迎|歡迎|晚安|早安',
+    'cảm ơn|khỏe không|đã lâu không gặp|chúc|谢谢|謝謝|好久不见|好久不見'],
+  ['Giới thiệu bản thân', 'gioi-thieu|Giới thiệu bản thân',
+    'tên là|tên tôi|tên gì|tên bạn|họ gì|quý danh|bao nhiêu tuổi|mấy tuổi|tuổi|今年|là người|người nước nào|quốc tịch|đến từ|quê|sinh ra|hoa kiều|tự giới thiệu|名字|贵姓|貴姓|几岁|幾歲|哪国|哪國|来自|來自|自我介绍|自我介紹',
+    'sống ở|người việt nam|người lào|người trung quốc|người đài loan|住在|越南人|台湾人|台灣人|中国人|中國人'],
+  ['Gia đình, bạn bè', 'gia-dinh|Gia đình',
+    'gia đình|anh chị em|nhà bạn|nhà tôi|兄弟|姐妹|女儿|女兒|儿子|兒子|bố|mẹ|ba mẹ|bố mẹ|cha|má|anh trai|chị gái|em trai|em gái|vợ|chồng|con trai|con gái|con cái|ông nội|bà nội|ông ngoại|bà ngoại|cháu|kết hôn|bạn thân|bạn bè|bạn trai|bạn gái|người yêu|爸爸|妈妈|媽媽|哥哥|姐姐|弟弟|妹妹|太太|老公|老婆|孩子|朋友|家人|结婚|結婚',
+    'có con|là bạn của|bạn tôi|bạn của tôi|家里|家裡'],
+  ['Ăn uống', 'an-uong|Ăn uống',
+    'ăn|uống|cơm|món|món ăn|đói|khát|no rồi|nhà hàng|quán ăn|thực đơn|gọi món|cà phê|trà|bia|rượu|thịt|cá|rau|trái cây|hoa quả|bánh|phở|mì|sữa|đường|muối|cay|ngọt|ngon|bữa sáng|bữa trưa|bữa tối|nước ép|mang đi|tại chỗ|táo|gọi thêm|外带|外帶|内用|內用|đồ uống|吃|喝|饭|飯|菜|咖啡|茶|饿|餓|渴|好吃|好喝|餐厅|餐廳|啤酒|牛肉|鸡肉|雞肉|水果',
+    'nấu|cốc|ly|bát|đũa|cho đá|糖|杯'],
+  ['Mua sắm, giá cả', 'mua-sam|hoi-gia|dam-phan|Mua sắm',
+    'bao nhiêu tiền|giá bao nhiêu|mua|đắt|rẻ|giảm giá|bớt|mặc cả|tính tiền|quẹt thẻ|trả giá|quần áo|áo|giày|mặc thử|cửa hàng|siêu thị|chợ|giá|多少钱|多少錢|买|買|贵|貴|便宜|打折|衣服|鞋|超市|价格|價格',
+    'tiền|tiền mặt|màu|cỡ|size|钱|錢|东西|東西'],
+  ['Thời gian, số đếm', 'so-dem|Thời gian, ngày tháng|Bài thời gian',
+    'mấy giờ|giờ rồi|bây giờ là|thứ mấy|ngày mấy|ngày bao nhiêu|tháng mấy|năm nay|năm ngoái|sang năm|tuần này|tuần sau|tuần trước|tháng này|tháng sau|chủ nhật|thứ hai|thứ ba|thứ tư|thứ năm|thứ sáu|thứ bảy|sinh nhật|几点|幾點|几号|幾號|星期|生日',
+    'khi nào|bao lâu|什么时候|什麼時候|多久|giờ|phút|giây|tiếng|hôm nay|ngày mai|hôm qua|ngày kia|tuần|tháng|năm|ngày|sáng|trưa|chiều|tối|点|點|月|明天|昨天'],
+  ['Đi lại, du lịch', 'du-lich|Đi lại',
+    'đi đâu|về nhà|bên trái|bên phải|ở đâu|左边|左邊|右边|右邊|đi bằng|taxi|xe buýt|xe máy|ô tô|đi xe|lái xe|tàu|tàu điện|tàu điện ngầm|tàu hỏa|máy bay|sân bay|vé|khách sạn|nhà nghỉ|đặt phòng|nhận phòng|rẽ trái|rẽ phải|đi thẳng|du lịch|bản đồ|nhà vệ sinh|hộ chiếu|ga|bến xe|đường nào|lạc đường|计程车|計程車|出租车|公车|公車|火车|火車|高铁|高鐵|飞机|飛機|机场|機場|酒店|饭店|飯店|旅游|旅遊|捷运|捷運|护照|護照|洗手间|洗手間|去哪|哪里|哪裡|在哪',
+    'đi|đến|xa|gần|phòng|về|去|坐|到了'],
+  ['Sinh hoạt, sở thích', 'Sinh hoạt hằng ngày|Sở thích',
+    'thích gì|sở thích|xem phim|nghe nhạc|đọc sách|thể thao|bơi|đá bóng|chạy bộ|chơi|hát|nhảy|chụp ảnh|chơi game|xem tivi|thức dậy|dậy|ngủ|tắm|giặt|dọn dẹp|đánh răng|nghỉ ngơi|cuối tuần|mỗi ngày|ở nhà|电影|電影|音乐|音樂|看书|看書|运动|運動|游泳|唱歌|起床|睡觉|睡覺|洗澡|每天|休息',
+    'thích|sách|nhạc|phim|喜欢|喜歡'],
+  ['Thời tiết, cảm xúc', 'Thời tiết, cảm xúc',
+    'thời tiết|trời|mưa|nắng|gió|tuyết|nóng|lạnh|mát|vui|buồn|giận|tức|lo lắng|sợ|mệt|căng thẳng|hạnh phúc|nhớ bạn|nhớ em|nhớ anh|yêu|天气|天氣|下雨|热|熱|冷|开心|開心|高兴|高興|难过|難過|生气|生氣|累|担心|擔心|爱|愛',
+    'đẹp|cảm thấy|bận'],
+  ['Học tập', 'Trường học',
+    'học|học tiếng|tiếng trung|tiếng hán|tiếng anh|tiếng việt|trường|lớp|bài tập|thầy|cô giáo|giáo viên|học sinh|sinh viên|thi|từ mới|phát âm|dịch|nghĩa là gì|nói chậm|viết|ngữ pháp|学|學|老师|老師|中文|汉语|漢語|英文|英语|作业|作業|考试|考試|发音|發音|什么意思|什麼意思',
+    'hiểu|nghe không hiểu|nói lại|đọc|听不懂|聽不懂|懂'],
+  ['Công việc', 'cong-viec|Công việc',
+    'làm việc|công việc|đi làm|tan làm|đồng nghiệp|công ty|sếp|ông chủ|họp|cuộc họp|văn phòng|lương|tăng ca|xin nghỉ|nghề|nghề nghiệp|giám đốc|quản lý|dự án|báo cáo|工作|上班|下班|同事|公司|老板|老闆|经理|經理|开会|開會|加班|工资|工資|报告|報告',
+    'nhân viên|bận|việc|忙'],
+  ['Buôn bán, đặt hàng', 'thuong-mai|hoi-cho|moq|dat-hang|thanh-toan|van-chuyen',
+    'đặt hàng|xuất hàng|hạn sử dụng|đường biển|đường hàng không|đơn hàng|giao hàng|báo giá|hàng mẫu|mẫu|số lượng tối thiểu|chiết khấu|hợp đồng|hóa đơn|chuyển khoản|đặt cọc|thanh toán|nhà máy|nhà cung cấp|nhà sản xuất|xuất khẩu|nhập khẩu|vận chuyển|container|hải quan|đại lý|phân phối|danh thiếp|hợp tác|gian hàng|hội chợ|triển lãm|khách hàng|catalog|sản phẩm|kho|thùng|lô hàng|订单|訂單|下单|下單|报价|報價|样品|樣品|合同|合約|发票|發票|付款|定金|訂金|工厂|工廠|出口|进口|進口|运费|運費|海关|海關|代理|合作|名片|客户|客戶|产品|產品|交货|交貨|发货|出貨|起订|起訂|最小',
+    'giá|hàng|số lượng|bán|货|貨|箱'],
+  ['Y tế, dược phẩm', 'duoc-pham|thiet-bi-y-te|y-te',
+    'thuốc|uống thuốc|吃药|吃藥|bác sĩ|bệnh viện|bệnh|ốm|đau|sốt|ho|cảm cúm|cảm lạnh|dị ứng|nhà thuốc|dược|dược sĩ|dược phẩm|thực phẩm chức năng|vitamin|thiết bị y tế|khám|tiêm|huyết áp|khẩu trang|viên|liều|giấy phép lưu hành|药|藥|医生|醫生|医院|醫院|生病|感冒|发烧|發燒|头痛|頭痛|疼|痛|咳嗽|过敏|過敏|维生素|維生素|维他命|維他命|保健|医疗|醫療|血压|血壓|口罩',
+    'sức khỏe|khó chịu|不舒服'],
+  ['Điện thoại, liên lạc', 'Điện thoại, nghe nói',
+    'điện thoại|gọi điện|số điện thoại|nhắn tin|tin nhắn|wechat|zalo|line|email|gửi ảnh|wifi|mật khẩu|kết bạn|alo|电话|電話|手机|手機|短信|簡訊|微信|邮件|郵件|密码|密碼|网络|網路',
+    'gọi|gửi|nghe máy|liên lạc|联系|聯絡'],
+]
+const OTHER = 'Câu thông dụng'
+const TOPIC_ORDER = TOPIC_RULES.map((t) => t[0])
+const RULES = TOPIC_RULES.map(([name, tags, strong, weak]) => ({ name, tags: tags.split('|'), strong: strong.split('|'), weak: weak.split('|') }))
+const HAN = /[\u3400-\u9fff]/
+const viText = (t) => ' ' + (t || '').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() + ' '
+// Đoán chủ đề: cụm từ dài đáng tin hơn từ ngắn; mỗi ngôn ngữ chỉ tính một lần cho cùng một ý
+function guessTopic(vi, hz) {
+  const v = viText(vi)
+  let best = null
+  let top = 0
+  for (const r of RULES) {
+    let zh = 0
+    let viScore = 0
+    const hit = (list, w) => {
+      for (const k of list) {
+        if (HAN.test(k)) {
+          if ((hz || '').includes(k)) zh += w + (k.length - 1) * 0.5
+        } else if (v.includes(' ' + k + ' ')) viScore += w + (k.split(' ').length - 1) * 0.5
+      }
+    }
+    hit(r.strong, 2)
+    hit(r.weak, 0.6)
+    const score = zh + viScore
+    if (score > top + 0.01) {
+      top = score
+      best = r.name
+    }
+  }
+  return top >= 1.2 ? best : OTHER
+}
+// Chủ đề của câu: người học tự chọn / nhãn lưu kèm câu → câu trùng pinyin trong bài học của app → đoán theo nghĩa
+const ruleOf = (label) => RULES.find((r) => r.name === label || r.tags.includes(label))
 let topicByPy = null
 function topicOf(it) {
-  const tag = (it.tags || []).find((t) => t && t !== 'ai')
-  if (tag) return TOPICS[tag] || tag
+  const tag = (it.tags || []).find((x) => x && x !== 'ai')
+  if (tag === OTHER) return OTHER
+  const own = tag && ruleOf(tag)
+  if (own) return own.name
   if (!topicByPy) {
     topicByPy = new Map()
-    const add = (py, label) => label && !topicByPy.has(norm(py)) && topicByPy.set(norm(py), label)
-    for (const s of TOPIC_SETS) for (const [py] of s.items) add(py, s.label)
-    for (const s of SENTENCES) add(s.py, TOPICS[s.topic])
-    for (const w of WORDS) add(w.py, TOPICS[w.tags && w.tags[0]])
+    const add = (py, label) => {
+      const r = ruleOf(label)
+      if (r && !topicByPy.has(norm(py))) topicByPy.set(norm(py), r.name)
+    }
+    for (const x of TOPIC_SETS) for (const [py] of x.items) add(py, x.label)
+    for (const x of SENTENCES) add(x.py, x.topic)
+    for (const w of WORDS) add(w.py, (w.tags || []).find(ruleOf))
   }
-  return topicByPy.get(norm(it.py)) || (it.kind === 'word' ? 'Từ lẻ' : 'Câu khác')
+  return topicByPy.get(norm(it.py)) || guessTopic(it.vi, it.hz)
 }
+// Đổi chủ đề của một câu: ghi vào nhãn `tags` sẵn có của câu (không đổi cấu trúc, đồng bộ như thường)
+async function saveTopic(id, topic) {
+  const db = await openAppDb()
+  try {
+    return await new Promise((res, rej) => {
+      const tx = db.transaction('library', 'readwrite')
+      const os = tx.objectStore('library')
+      let out = null
+      os.get(id).onsuccess = (e) => {
+        if (!e.target.result) return
+        out = { ...e.target.result, tags: [topic] }
+        os.put(out)
+      }
+      tx.oncomplete = () => res(out)
+      tx.onerror = tx.onabort = () => rej(tx.error)
+    })
+  } finally {
+    db.close()
+  }
+}
+const openAppDb = () =>
+  new Promise((res, rej) => {
+    const r = indexedDB.open('pinyin-coach')
+    r.onsuccess = () => res(r.result)
+    r.onerror = () => rej(r.error)
+  })
 const chunk = (list) => {
   const out = []
   for (let i = 0; i < list.length; i += DECK_SIZE) out.push(list.slice(i, i + DECK_SIZE))
@@ -174,9 +284,9 @@ function buildDecks(lib, group) {
     const t = topicOf(it)
     topics.has(t) ? topics.get(t).push(it) : topics.set(t, [it])
   }
-  const last = (t) => (t === 'Từ lẻ' || t === 'Câu khác' ? 1 : 0)
+  const rank = (t) => (t === OTHER ? 99 : TOPIC_ORDER.indexOf(t))
   return [...topics]
-    .sort((a, b) => last(a[0]) - last(b[0]) || b[1].length - a[1].length)
+    .sort((a, b) => rank(a[0]) - rank(b[0]))
     .flatMap(([t, items]) => {
       const parts = chunk(items)
       return parts.map((p, i) => ({ key: 't:' + t + ':' + (i + 1), name: parts.length > 1 ? `${t} ${i + 1}` : t, items: p }))
@@ -196,11 +306,7 @@ async function addMissingCards(lib, cards) {
       add.push({ id, itemId: it.id, skill, card, reps: 0, lapses: 0 })
     }
   if (!add.length) return cards
-  const db = await new Promise((res, rej) => {
-    const r = indexedDB.open('pinyin-coach')
-    r.onsuccess = () => res(r.result)
-    r.onerror = () => rej(r.error)
-  })
+  const db = await openAppDb()
   try {
     await new Promise((res, rej) => {
       const tx = db.transaction('cards', 'readwrite')
@@ -359,7 +465,7 @@ export default function Flashcards(props) {
 // ---------------------------------------------------------------- danh sách bộ
 function DeckList({ onMode, dir, setDir }) {
   const [data, setData] = useState(null)
-  const [group, setGroup] = useState(() => localStorage.getItem('pc-fc-group') || 'saved')
+  const [group, setGroup] = useState(() => localStorage.getItem('pc-fc-by') || 'topic')
   useEffect(() => {
     let live = true
     loadAll().then((d) => live && setData(d))
@@ -385,7 +491,7 @@ function DeckList({ onMode, dir, setDir }) {
   }, [data, group, dir])
 
   const chooseGroup = (g) => {
-    localStorage.setItem('pc-fc-group', g)
+    localStorage.setItem('pc-fc-by', g)
     setGroup(g)
   }
   const head = h(
@@ -440,8 +546,8 @@ function DeckList({ onMode, dir, setDir }) {
       h(Seg, {
         label: 'Cách chia bộ',
         options: [
-          ['saved', 'Theo thứ tự lưu'],
           ['topic', 'Theo chủ đề'],
+          ['saved', 'Theo thứ tự lưu'],
         ],
         value: group,
         onChange: chooseGroup,
@@ -637,6 +743,10 @@ function Study({ item, all, deck, nav, resume, onMode, dir, setDir }) {
     flip()
   }
 
+  const changeTopic = async (e) => {
+    const x = await saveTopic(it.id, e.target.value).catch(() => null)
+    if (x) setItems((m) => ({ ...m, [x.id]: x }))
+  }
   const restart = () => {
     setQueue(null)
     setWhole(true)
@@ -783,6 +893,12 @@ function Study({ item, all, deck, nav, resume, onMode, dir, setDir }) {
                 h('small', null, fmtDue(due)),
               ),
             ),
+          ),
+          h(
+            'label',
+            { className: 'pcfc-topic' },
+            'Chủ đề',
+            h('select', { value: topicOf(it), onChange: changeTopic, 'aria-label': 'Đổi chủ đề của câu này' }, [...TOPIC_ORDER, OTHER].map((t) => h('option', { key: t, value: t }, t))),
           ),
           h('p', { className: 'pcfc-hint text-center pcfc-touch' }, 'Chạm thẻ để lật qua lại · chấm điểm mới sang thẻ mới · vuốt trái = Quên, phải = Nhớ'),
           h('p', { className: 'pcfc-hint text-center pcfc-keys' }, 'Space lật qua lại · 1 Quên · 2 Khó · 3 Nhớ · 4 Dễ · R nghe · L luyện câu'),

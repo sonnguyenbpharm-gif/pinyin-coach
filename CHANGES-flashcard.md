@@ -62,3 +62,10 @@ Trình duyệt 375×812 với 23 câu giả: chia bộ, chấm Quên/Nhớ, ôn 
 - Đi từ thẻ sang Luyện câu rồi quay lại (nút Back, vuốt cạnh, hoặc nút nổi "Quay lại thẻ đang học") sẽ về đúng thẻ, đúng mặt đang xem, giữ số thẻ đã ôn và thứ tự còn lại.
 - Danh sách bộ có thêm "Học tiếp: …" khi còn phiên dở trong 12 giờ, kể cả sau khi đóng app.
 - Chỗ đang học lưu ở `localStorage` `pc-fc-session` trên máy đó, không đồng bộ. Mở lại một bộ từ danh sách thì bắt đầu lượt mới.
+
+# Bản 23/12/2026 (3): xếp bộ theo chủ đề
+- Mặc định chia **Theo chủ đề**; vẫn chọn được "Theo thứ tự lưu". Lựa chọn lưu ở `localStorage` `pc-fc-by`.
+- 14 chủ đề, xếp từ dễ đến khó (`TOPIC_RULES` trong `assets/flashcard.js`), cuối cùng là "Câu thông dụng". Các nhãn trùng nhau của app được gộp lại. Chủ đề quá 10 câu thì tách 1, 2, 3…
+- Thứ tự xác định chủ đề: nhãn của câu → câu trùng pinyin trong bài học của app → đoán theo từ khóa trong nghĩa tiếng Việt và câu gốc. Các bài gộp lẫn nội dung (Bạn bè, Trà Đài Loan, Bài tự giới thiệu, Bài đừng đợi chờ) và tên bài học do AI tạo không dùng làm nhãn.
+- Sau khi lật thẻ có ô "Chủ đề" để đổi. Ghi vào `tags` sẵn có của câu, nên đồng bộ như thường.
+- Độ đúng khi đoán: 27/30 câu mới viết riêng để thử. Chưa thử trên câu thật của người dùng.
