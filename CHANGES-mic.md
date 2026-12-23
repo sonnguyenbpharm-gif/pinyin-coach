@@ -18,12 +18,13 @@ node patches/mic-tu-nhan.mjs     # sau patches/iphone-lag.mjs
 
 ## Máy chủ (`server/src/ai.js`)
 - `/stt?lang=auto|vi|zh` dùng Whisper large v3 turbo trên Cloudflare Workers AI (binding `AI` đã có sẵn, không cần khóa Azure).
-- Nếu Whisper đoán ra tiếng khác (Quảng Đông, Nhật, Anh…) hoặc độ chắc dưới 0,6 thì nghe lại theo tiếng Việt và tiếng Trung, lấy bản chắc hơn. Bỏ các câu Whisper hay bịa khi im lặng ("hãy subscribe…").
-- Chi phí theo bảng giá Cloudflare: 46,63 neuron mỗi phút; hạn mức miễn phí 10.000 neuron mỗi ngày, tức khoảng 214 phút nếu không dùng AI việc khác. AI dịch câu dùng chung hạn mức này.
+- Mỗi câu gửi song song ba lượt: tự nhận tiếng, ép tiếng Việt, ép tiếng Trung. Lượt nào chắc chắn về trước thì dùng ngay, vì thời gian trả lời của Cloudflare dao động nhiều. Câu tiếng Trung phải có chữ Hán, câu tiếng Việt thì không. Bỏ các câu Whisper hay bịa khi im lặng ("hãy subscribe…").
+- Chi phí theo bảng giá Cloudflare: 46,63 neuron mỗi phút, nhân ba lượt; hạn mức miễn phí 10.000 neuron mỗi ngày, tức khoảng 70 phút nói nếu không dùng AI việc khác. AI dịch câu dùng chung hạn mức này.
 - App hỏi đồng ý một lần trước khi gửi giọng. Máy chủ của app không lưu âm thanh.
 
 ## Đã thử
-- Máy chủ, kết quả Whisper giả lập: 6/6 tình huống đúng.
+- Máy chủ, kết quả Whisper giả lập: 8/8 tình huống đúng.
+- Whisper thật qua bản chạy tạm trên máy, giọng máy tiếng Anh đọc nhại (không có giọng Việt/Trung để thử): gọi được, đúng định dạng, gần im lặng thì trả rỗng. Một lượt mất 1,3–7,4 giây; cả câu 2,9–7,5 giây, trước khi chạy song song là 9–11,5 giây.
 - App trên Chrome với micro giả và máy chủ giả: tự dừng, nhận Việt/Trung, đổi phồn thể, nút "Sai rồi", máy chủ lỗi, dừng sớm, im lặng, rời màn. Đều đạt; các bài kiểm tra cũ về cập nhật, mất mạng, đồng bộ vẫn đạt.
 
 ## Chưa thử

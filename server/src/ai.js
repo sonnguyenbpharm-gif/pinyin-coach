@@ -71,22 +71,40 @@ async function whisperOnce(env, audio, language) {
   };
 }
 
+// câu tiếng Trung phải có chữ Hán, câu tiếng Việt thì không
+const fits = (x) => !!x.text && (x.lang === "zh" ? /[\u3400-\u9fff]/.test(x.text) : x.lang === "vi" && !/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(x.text));
+
 async function whisper(env, want, buf) {
   if (!env.AI) throw fail("AI binding not configured", 501);
   const audio = toBase64(buf);
-  let best;
-  if (want !== "auto") best = await whisperOnce(env, audio, want);
-  else {
-    best = await whisperOnce(env, audio);
-    const known = best.lang === "vi" || best.lang === "zh";
-    // đoán ra tiếng khác (yue, ja, en...) hoặc không chắc: nghe lại theo từng tiếng rồi lấy bản chắc hơn
-    if (!known || best.prob < 0.6) {
-      const again = await Promise.all(["vi", "zh"].filter((l) => l !== best.lang).map((l) => whisperOnce(env, audio, l)));
-      const all = (known ? [best] : []).concat(again).filter((x) => x.text);
-      best = all.sort((a, b) => b.score - a.score)[0] || { text: "", lang: "", prob: 0 };
-    }
+  if (want !== "auto") {
+    const r = await whisperOnce(env, audio, want);
+    return { text: fits(r) ? r.text : "", lang: want, prob: r.prob };
   }
-  return { text: best.text, lang: best.lang, prob: best.prob };
+  // thời gian trả lời dao động 1-7 giây: gửi ba lượt song song, dùng ngay kết quả chắc chắn về trước
+  return new Promise((resolve, reject) => {
+    const got = {};
+    let left = 3;
+    let lastError;
+    let sent = false;
+    const send = (r) => {
+      if (sent) return;
+      sent = true;
+      resolve({ text: r?.text || "", lang: r?.lang || "", prob: r?.prob || 0 });
+    };
+    const look = () => {
+      const { auto, vi, zh } = got;
+      if (auto && fits(auto) && auto.prob >= 0.6) return send(auto);
+      const all = [auto, vi, zh].filter((x) => x && fits(x)).sort((a, b) => b.score - a.score);
+      // hai lượt ép tiếng đã về và một bên chắc hơn hẳn: khỏi chờ lượt tự nhận
+      if (vi && zh && all[0] && (!all[1] || all[0].score - all[1].score > 0.2)) return send(all[0]);
+      if (!left) return Object.keys(got).length ? send(all[0]) : reject(lastError);
+    };
+    for (const [k, l] of [["auto"], ["vi", "vi"], ["zh", "zh"]])
+      whisperOnce(env, audio, l)
+        .then((r) => (got[k] = r), (e) => (lastError = e))
+        .then(() => (left--, look()));
+  });
 }
 
 export async function stt(env, url, req) {
