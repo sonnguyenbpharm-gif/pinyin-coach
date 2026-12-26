@@ -1,0 +1,65 @@
+// Bài thử phần đọc phụ đề và so bài viết (node patches/thu-video.mjs)
+import assert from 'node:assert/strict'
+import { youtubeId, parseTranscript, splitSentences, readNumbers, lineAt, checkDictation } from '../assets/video-doc.js'
+const id = 'aqz-KE-bpKQ'
+for (const u of [id, `https://youtu.be/${id}?t=3`, `https://www.youtube.com/watch?v=${id}`, `https://m.youtube.com/watch?app=desktop&v=${id}&t=4s`, `https://youtube.com/shorts/${id}`]) assert.equal(youtubeId(u), id, u)
+assert.equal(youtubeId('https://example.com/abc'), null)
+// bản chép lời: mốc giờ riêng dòng, liền dòng, và có nhãn đọc màn hình
+assert.deepEqual(parseTranscript('0:00\n你好！\n0:04\n我在家。\n1:02\n再见').map((x) => [x.s, x.e, x.hz]), [[0, 4, '你好！'], [4, 62, '我在家。'], [62, 65, '再见']])
+assert.deepEqual(parseTranscript('0:04 你好\n0:07我在家').map((x) => x.hz), ['你好', '我在家'])
+assert.deepEqual(parseTranscript('0:04\n4 giây\n你好\n1:05\n1 phút, 5 giây我在家').map((x) => [x.s, x.hz]), [[4, '你好'], [65, '我在家']])
+assert.equal(parseTranscript('1:02:03\n你好')[0].s, 3723)
+// srt / vtt, hai thứ tiếng, khoảng lặng giữa hai câu
+const srt = '1\n00:00:01,000 --> 00:00:02,500\n你好\nXin chào\n\n2\n00:00:05,000 --> 00:00:06,000\n<i>再见</i>\n'
+assert.deepEqual(parseTranscript(srt).map((x) => [x.s, x.e, x.hz]), [[1, 2.5, '你好'], [5, 6, '再见']])
+assert.equal(parseTranscript('WEBVTT\n\n00:01.000 --> 00:02.000 align:start\n你好\n')[0].hz, '你好')
+assert.equal(parseTranscript('[音乐]\n0:01\n[音乐]\n').length, 0)
+assert.equal(parseTranscript('không có mốc giờ 你好').length, 0)
+// YouTube gộp nhiều câu vào một mốc giờ, chèn Pinyin / bản dịch xen giữa (câu tự viết)
+assert.deepEqual(splitSentences('你好,我是小安 Nǐ hǎo, wǒ shì Xiǎo Ān. 你呢? Nǐ ne? 8点了 Bā diǎn le.'), ['你好,我是小安', '你呢?', '8点了'])
+assert.deepEqual(splitSentences('我喝茶。你喝什么？我也喝茶'), ['我喝茶。', '你喝什么？', '我也喝茶'])
+assert.deepEqual(splitSentences('我喝茶 我不喝酒'), ['我喝茶', '我不喝酒'])
+assert.deepEqual(splitSentences('我叫 Mark，你好'), ['我叫 Mark，你好'])
+assert.deepEqual(splitSentences('你好吗 How are you today 我很好'), ['你好吗', '我很好'])
+assert.deepEqual(splitSentences('大家好 Dàjiā hǎo Hello，everyone 我在家'), ['大家好', '我在家'])
+assert.deepEqual(['7点44分', '2点', '2025年', '110', '205', '我有2个', '12', '20', '7:05', '1.5'].map(readNumbers), ['七点四十四分', '两点', '二零二五年', '一百一十', '二百零五', '我有两个', '十二', '二十', '七点零五分', '一点五'])
+const M = parseTranscript('0:00\n你好 Nǐ hǎo. 我今天不工作 Wǒ jīntiān bù gōngzuò.\n0:10\n再见')
+assert.deepEqual(M.map((x) => [x.s, x.hz, !!x.about]), [[0, '你好', true], [3.18, '我今天不工作', true], [10, '再见', false]])
+assert.equal(M[1].e, 10)
+const L = parseTranscript(srt)
+assert.deepEqual([0, 1, 3, 5, 99].map((t) => lineAt(L, t)), [-1, 0, 0, 1, 1])
+const w = ['wǒ', 'xiǎng', 'hē', 'shuǐ']
+assert.equal(checkDictation('wo xiang he shui', w).ok, true)
+assert.equal(checkDictation('Wǒ xiǎng hē shuǐ.', w).ok, true)
+assert.deepEqual(checkDictation('wo xian he shui', w).words, [true, false, true, true])
+assert.deepEqual(checkDictation('wo he shui', w).words, [true, false, true, true])
+assert.deepEqual(checkDictation('', w).words, [false, false, false, false])
+assert.equal(checkDictation('nv ren', ['nǚrén']).ok, true)
+// tách từ và Pinyin (từ điển thật của app, câu tự viết)
+import fs from 'node:fs'
+import { makeReader } from '../assets/video-doc.js'
+const dict = JSON.parse(fs.readFileSync(new URL('../data/dict.json', import.meta.url), 'utf8'))
+const read = (z, std) => makeReader(dict, z, std)(z).map((w) => w.py).join(' ')
+for (const [z, p] of [
+  ['我喜欢吃鸡蛋', 'wǒ xǐhuan chī jīdàn'], ['吃水果', 'chī shuǐguǒ'], ['吃什么呢', 'chī shénme ne'], ['一个苹果', 'yí gè píngguǒ'], ['一杯牛奶', 'yì bēi niúnǎi'],
+  ['我不是老师', 'wǒ búshì lǎoshī'], ['他说得很好', 'tā shuō de hěn hǎo'], ['我得走了', 'wǒ děi zǒu le'], ['头发很长', 'tóufa hěn cháng'], ['两只猫', 'liǎng zhī māo'],
+  ['休息一下', 'xiūxi yíxià'], ['我们一起去', 'wǒmen yìqǐ qù'], ['不想看', 'bùxiǎng kàn'], ['第一个', 'dìyī gè'],
+  ['七点四十四分', 'qī diǎn sìshísì fēn'], ['我们在哪儿', 'wǒmen zài nǎr'], ['女儿', 'nǚ’ér'],
+  // lỗi QC 2026-12-26
+  ['我想买纸', 'wǒ xiǎng mǎi zhǐ'], ['我渴了', 'wǒ kě le'], ['我养了一只鸡', 'wǒ yǎng le yì zhī jī'],
+  ['他教我汉语', 'tā jiāo wǒ hànyǔ'], ['一点儿', 'yìdiǎnr'], ['一块儿', 'yíkuàir'], ['高兴地说', 'gāoxìng de shuō'], ['认真地听', 'rènzhēn de tīng'],
+  ['我还你钱', 'wǒ huán nǐ qián'], ['把书还了', 'bǎ shū huán le'], ['我还没吃', 'wǒ hái méi chī'], ['他得了第一名', 'tā dé le dìyī míng'],
+  ['妈妈得走了', 'māma děi zǒu le'], ['小明得走了', 'xiǎo míng děi zǒu le'], ['长得真漂亮', 'zhǎng de zhēn piàoliang'], ['弹钢琴', 'tán gāngqín'], ['睡不着', 'shuì bù zháo'],
+  ['大夫', 'dàifu'], ['一月', 'yīyuè'], ['一百', 'yìbǎi'], ['一千', 'yìqiān'], ['三百一十', 'sānbǎiyīshí'], ['看一看', 'kànyikàn'], ['试一试', 'shìyishì'], ['画画儿', 'huàhuàr'],
+]) assert.equal(read(z), p, z)
+assert.equal(read('星期', 'tw'), 'xīngqí')
+// bảng phồn → giản không được đụng chữ đã giản thể
+const T = JSON.parse(fs.readFileSync(new URL('../data/t2s.json', import.meta.url), 'utf8'))
+for (const c of '什么怎么这么宁榜着后里只') assert.equal(T.c[c] ?? c, c, c)
+assert.equal(T.w['著名'], '著名')
+assert.deepEqual(['第2个', '10000块', '3,000块', '25000人', '12000', '13800138000'].map(readNumbers), ['第二个', '一万块', '三千块', '两万五千人', '一万两千', '一三八零零一三八零零零'])
+assert.deepEqual(parseTranscript('0:04\n4 giây\n5分钟后我们走\n0:09\n5分钟后见').map((x) => x.hz), ['五分钟后我们走', '五分钟后见'])
+assert.deepEqual(parseTranscript('0:04\n我早上\n7:30我起床\n0:12\n再见').map((x) => x.s), parseTranscript('0:04\n我早上 7:30我起床\n0:12\n再见').map((x) => x.s))
+assert.deepEqual(parseTranscript('1\n00:00:01,000 --> 00:00:02,000\n你好\n2\n00:00:03,000 --> 00:00:04,000\n再见').map((x) => [x.s, x.hz]), [[1, '你好'], [3, '再见']])
+assert.deepEqual(parseTranscript('WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n你好<00:00:01.500><c>啊</c>\n\n00:00:02.000 --> 00:00:04.000\n你好啊\n我<00:00:02.500><c>在家</c>\n').map((x) => x.hz), ['你好啊', '我在家'])
+console.log('Bài thử video: đạt hết')

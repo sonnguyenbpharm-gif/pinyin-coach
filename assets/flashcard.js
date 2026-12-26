@@ -100,12 +100,13 @@ const CSS = `
 .dark .pcfc-deck{background:var(--color-slate-900,#0f172a);box-shadow:0 0 0 1px var(--color-slate-700,#334155)}
 .pcfc-deck b{font-weight:600}
 .pcfc-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pcfc-row b{min-width:0;overflow-wrap:anywhere}
 .pcfc-pill{flex:none;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;background:#eff6ff;color:#1d4ed8}
 .pcfc-pill.ok{background:#f0fdf4;color:#15803d}
 .dark .pcfc-pill{background:rgba(37,99,235,.2);color:#93c5fd}
 .dark .pcfc-pill.ok{background:rgba(22,163,74,.2);color:#4ade80}
 .pcfc-topic{display:flex;align-items:center;justify-content:center;gap:8px;font-size:13px;color:var(--color-slate-500,#64748b)}
-.pcfc-topic select{font-size:16px;padding:6px 10px;border-radius:12px;color:inherit;background:var(--color-slate-100,#f1f5f9)}
+.pcfc-topic select{min-width:0;max-width:100%;text-overflow:ellipsis;font-size:16px;padding:6px 10px;border-radius:12px;color:inherit;background:var(--color-slate-100,#f1f5f9)}
 .dark .pcfc-topic select{background:var(--color-slate-800,#1e293b)}
 .pcfc-peek{margin:4px 0 10px;font-size:13px;color:var(--color-slate-500,#64748b);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (hover:hover) and (pointer:fine){.pcfc-keys{display:block}.pcfc-touch{display:none}}
@@ -228,7 +229,11 @@ function guessTopic(vi, hz) {
 // Chủ đề của câu: người học tự chọn / nhãn lưu kèm câu → câu trùng pinyin trong bài học của app → đoán theo nghĩa
 const ruleOf = (label) => RULES.find((r) => r.name === label || r.tags.includes(label))
 let topicByPy = null
+// Câu lưu từ bài video: nhãn "Video: <tên bài>" là một chủ đề riêng
+const isVideo = (t) => typeof t === 'string' && t.startsWith('Video: ')
 function topicOf(it) {
+  const video = (it.tags || []).find(isVideo)
+  if (video) return video
   const tag = (it.tags || []).find((x) => x && x !== 'ai')
   if (tag === OTHER) return OTHER
   const own = tag && ruleOf(tag)
@@ -309,7 +314,7 @@ function buildDecks(lib, group) {
     const t = topicOf(it)
     topics.has(t) ? topics.get(t).push(it) : topics.set(t, [it])
   }
-  const rank = (t) => (t === OTHER ? 99 : TOPIC_ORDER.indexOf(t))
+  const rank = (t) => (isVideo(t) ? -1 : t === OTHER ? 99 : TOPIC_ORDER.indexOf(t))
   return [...topics]
     .sort((a, b) => rank(a[0]) - rank(b[0]))
     .flatMap(([t, items]) => {
@@ -428,16 +433,18 @@ function writeSession(s) {
 const resumeUrl = (s) => s.url + '&resume=1'
 
 // Nút nổi ở màn Luyện câu (app mở từ Màn hình chính iPhone không có nút Back của trình duyệt)
-function showBackBar() {
+// label/to: nơi khác (Luyện nghe) dùng lại cùng thanh này để quay về đúng chỗ của nó
+export function showBackBar(label = '‹ Quay lại thẻ đang học', to = '') {
   const old = document.getElementById('pcfc-back')
   if (old) old.remove()
   const from = window.history.state && window.history.state.idx
   const b = document.createElement('button')
   b.id = 'pcfc-back'
   b.type = 'button'
-  b.textContent = '‹ Quay lại thẻ đang học'
+  b.textContent = label
   b.style.cssText =
-    'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + env(safe-area-inset-bottom));z-index:9998;padding:11px 18px;border-radius:999px;background:#15803d;color:#fff;font:600 15px system-ui;white-space:nowrap;box-shadow:0 6px 20px rgba(0,0,0,.25);touch-action:manipulation'
+    // góc trái, để không che nút micro ở giữa màn Luyện câu
+    'position:fixed;left:12px;bottom:calc(72px + env(safe-area-inset-bottom));z-index:9998;padding:11px 14px;border-radius:999px;background:#15803d;color:#fff;font:600 14px system-ui;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.2);touch-action:manipulation'
   const onLearn = () => location.hash.startsWith('#/learn')
   const born = Date.now()
   const timer = setInterval(() => {
@@ -453,7 +460,7 @@ function showBackBar() {
     const idx = window.history.state && window.history.state.idx
     // chỉ mới đi một bước thì lùi lại, khỏi dồn thêm lịch sử; đã đi xa hơn thì mở thẳng thẻ đang học
     if (typeof from === 'number' && idx === from + 1) window.history.back()
-    else location.hash = '#' + (s ? resumeUrl(s) : '/review')
+    else location.hash = '#' + (to || (s ? resumeUrl(s) : '/review'))
   }
 }
 
@@ -924,7 +931,7 @@ function Study({ item, all, deck, nav, resume, onMode, dir, setDir }) {
             'label',
             { className: 'pcfc-topic' },
             'Chủ đề',
-            h('select', { value: topicOf(it), onChange: changeTopic, 'aria-label': 'Đổi chủ đề của câu này' }, [...TOPIC_ORDER, OTHER].map((t) => h('option', { key: t, value: t }, t))),
+            h('select', { value: topicOf(it), onChange: changeTopic, 'aria-label': 'Đổi chủ đề của câu này' }, [...[topicOf(it)].filter(isVideo), ...TOPIC_ORDER, OTHER].map((t) => h('option', { key: t, value: t }, t))),
           ),
           h('p', { className: 'pcfc-hint text-center pcfc-touch' }, 'Chạm thẻ để lật qua lại · chấm điểm mới sang thẻ mới · vuốt trái = Quên, phải = Nhớ'),
           h('p', { className: 'pcfc-hint text-center pcfc-keys' }, 'Space lật qua lại · 1 Quên · 2 Khó · 3 Nhớ · 4 Dễ · R nghe · L luyện câu'),

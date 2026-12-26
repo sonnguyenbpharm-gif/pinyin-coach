@@ -1,6 +1,8 @@
 // Pinyin Coach — đồng bộ dữ liệu học theo tài khoản (chạy trước app).
 // Đọc/ghi thẳng IndexedDB "pinyin-coach" của app; đẩy/kéo qua máy chủ /sync/push, /sync/pull.
 // Không đồng bộ bản ghi âm (store "recordings").
+import { merge } from './assets/hop-nhat.js'
+
 const DB_NAME = 'pinyin-coach'
 const STORES = ['library', 'cards', 'attempts', 'listening', 'study', 'kv']
 const AUTO_INC = new Set(['attempts', 'listening']) // khóa tự tăng: đổi sang khóa toàn cục deviceId:id
@@ -86,6 +88,7 @@ function openDB() {
     // DB chưa có: tạo đúng cấu trúc như app (app sẽ không chạy lại bước nâng cấp)
     r.onupgradeneeded = () => {
       const db = r.result
+      for (const k of [LS.since, LS.hash, LS.map]) ls.del(k) // kho mới tinh: mốc cũ không còn đúng, kéo lại từ đầu
       db.createObjectStore('library', { keyPath: 'id' }).createIndex('createdAt', 'createdAt')
       const c = db.createObjectStore('cards', { keyPath: 'id' })
       c.createIndex('itemId', 'itemId')
@@ -194,8 +197,20 @@ async function pullAll(db) {
           if (os.keyPath) v = { ...v, [os.keyPath]: key }
           const h = fnv(JSON.stringify(enc(v)))
           if (hash[hk] === h) continue
-          os.keyPath ? os.put(v) : os.put(v, key)
-          hash[hk] = h
+          // máy này cũng có bản ghi đó: gộp thay vì chép đè, rồi đẩy bản gộp lên ở bước sau
+          const mine = AUTO_INC.has(r.s) ? undefined : await req(os.get(key))
+          let hm = null
+          if (mine !== undefined) {
+            try {
+              hm = fnv(JSON.stringify(enc(mine)))
+            } catch {}
+          }
+          const keep = merge(r.s, key, v, mine, hm !== hash[hk], hk in hash)
+          const hn = keep === mine ? hm : keep === v ? h : fnv(JSON.stringify(enc(keep)))
+          hash[hk] = h // bản máy chủ đang giữ; khác bản trên máy thì bước đẩy sẽ gửi
+          if (hn !== h) dirty.add(r.s)
+          if (hn === hm) continue // trên máy không đổi gì
+          os.keyPath ? os.put(keep) : os.put(keep, key)
         }
         changed++
       }
@@ -328,6 +343,9 @@ window.PCSync = { syncOnce, logout, state: () => state, cloud }
 const timeout = (ms) => new Promise((r) => setTimeout(r, ms))
 async function boot() {
   // lần đầu trên máy (chưa từng đồng bộ): chờ kéo dữ liệu về rồi mới mở app, tối đa 8 giây
+  try {
+    ;(await openDB()).close() // kho bị máy dọn mất → tạo lại và xóa mốc đồng bộ trước khi xét "lần đầu"
+  } catch {}
   const first = !ls.get(LS.since)
   let touched = 0 // lần chạm gần nhất
   for (const t of ['pointerdown', 'click', 'keydown']) addEventListener(t, () => (touched = Date.now()), { capture: true, passive: true })
