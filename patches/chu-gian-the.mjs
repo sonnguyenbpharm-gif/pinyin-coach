@@ -18,7 +18,7 @@ for (const [a, b] of [
   ['fetch(x9+`t2s.json`).then(e=>e.ok?e.json():null).then(e=>{y9=e??{c:{},w:{}}}).catch(()=>{y9={c:{},w:{}}})', 'fetch(x9+`t2s.json`).then(e=>e.ok?e.json():null).then(e=>{e?y9=e:b9=null}).catch(()=>{b9=null})'],
   ['.then(e=>(u_=e,e&&__pcViBg(),e)).catch(()=>null)}', '.then(e=>(u_=e,e?__pcViBg():d_=null,e)).catch(()=>(d_=null))}'],
 ]) {
-  if (s.includes(b)) continue
+  if (s.includes(b) || (b.includes('__pcViBg') && s.includes(':d_=null,e)).catch(()=>(d_=null))}'))) continue
   if (s.split(a).length !== 2) throw new Error('không thấy chuỗi neo: ' + a.slice(0, 60))
   s = s.replace(a, () => b)
 }

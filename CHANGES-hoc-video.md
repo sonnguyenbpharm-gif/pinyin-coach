@@ -52,3 +52,6 @@ Khi máy mất kho dữ liệu nhưng còn dấu đồng bộ, `sync.js` từng 
 - Mỗi bài video cất riêng phần từ điển nó cần (kho `pc-bai-tu-v1`, `dictFor` trong `video-doc.js`), mở lại không nạp cả `dict.json`. **Đổi `data/dict.json` thì tăng số `WORDS` trong `video-hoc.js`.** Đo trên máy Mac: mở lại bài sau khi tải trang 1,3 giây → 0,2 giây.
 - Bản ghi tối đa 600 KB (trước 256 KB), quá cỡ thì báo và giữ trên máy. Số `REC_MAX` ở `sync.js` và `server/src/index.js` phải bằng nhau; đưa máy chủ lên trước web.
 - Còn lại: xóa bài rồi mở lại thì tiến độ cũ có thể về từ máy khác.
+
+## Gọn thanh điệu ở Luyện câu (26/12/2026)
+- `patches/gon-thanh-dieu.mjs`: bỏ thẻ "Thanh 2 (lên): …" vì ô âm tiết phía trên đã ghi thanh; ghi chú biến điệu dưới câu thành nút "Ghi chú thanh", mặc định thu gọn, nhớ lựa chọn.
