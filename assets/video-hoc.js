@@ -16,6 +16,7 @@ import {
 import PronCheck from './pron-check.js'
 import { showBackBar } from './flashcard.js'
 import { mergeDone } from './hop-nhat.js'
+import { gloss, cleanVi } from './nghia-tu.js'
 import { youtubeId, parseTranscript, lineAt, checkDictation, makeReader } from './video-doc.js'
 
 const React = interop(reactMod(), 1)
@@ -133,8 +134,8 @@ const SUGGEST = [
 const mend = (z) => z.replace(/幺/g, '么').replace(/㝉/g, '宁').replace(/着(?=名|作)/g, '著').replace(/〇/g, '零')
 const getLesson = async (id) => {
   const v = await (await kit.openDb()).get('kv', KEY + id)
-  if (!v?.lines?.some((l) => mend(l.hz) !== l.hz)) return v
-  const fix = (x) => ({ ...x, lines: x.lines.map((l) => (mend(l.hz) === l.hz ? l : { ...l, hz: mend(l.hz), vi: '' })) })
+  if (!v?.lines?.some((l) => mend(l.hz) !== l.hz || cleanVi(l.vi) !== (l.vi || ''))) return v
+  const fix = (x) => ({ ...x, lines: x.lines.map((l) => (mend(l.hz) === l.hz ? { ...l, vi: cleanVi(l.vi) } : { ...l, hz: mend(l.hz), vi: '' })) })
   await patchLesson(id, fix)
   return fix(v)
 }
@@ -153,6 +154,16 @@ async function patchLesson(id, fn) {
   const v = await tx.store.get(KEY + id)
   if (v) await tx.store.put(fn(v), KEY + id)
   await tx.done
+}
+// kho bài chung trên máy chủ: admin chia sẻ, mọi tài khoản mở là học được (đủ phụ đề và nghĩa)
+const SHARED = 'pc-bai-chung' // danh sách lần trước, để hiện ngay khi mở
+const askServer = (path, body) => (window.PCSync ? window.PCSync.api('/lessons/' + path, body) : Promise.reject(new Error('Chưa đăng nhập.')))
+const sharedCache = () => {
+  try {
+    return JSON.parse(localStorage.getItem(SHARED)) || { lessons: [] }
+  } catch {
+    return { lessons: [] }
+  }
 }
 const removeLesson = async (id) => (await kit.openDb()).delete('kv', KEY + id)
 
@@ -466,6 +477,51 @@ function Home() {
   const [busy, setBusy] = useState(false)
   const [ask, setAsk] = useState(null)
   const [level, setLevel] = useState(0)
+  const [pool, setPool] = useState(sharedCache)
+  const [wait, setWait] = useState(null) // mã bài đang mở hoặc đang chia sẻ
+  const [msg, setMsg] = useState(null)
+  const loadPool = () =>
+    askServer('list').then((x) => {
+      localStorage.setItem(SHARED, JSON.stringify(x))
+      setPool(x)
+    })
+  useEffect(() => {
+    loadPool().catch(() => {})
+  }, [])
+  const openShared = async (id) => {
+    if (wait) return
+    setWait(id)
+    setMsg(null)
+    try {
+      if (!(await getLesson(id))) {
+        const { lesson } = await askServer('get', { id })
+        await putLesson({ ...lesson, at: Date.now(), openedAt: Date.now(), done: {}, last: 0 })
+      }
+      nav('/listen/video/' + id)
+    } catch (e) {
+      setMsg(e.status === 404 ? 'Bài này không còn được chia sẻ.' : 'Chưa mở được bài. Kiểm tra mạng rồi thử lại.')
+      if (e.status === 404) loadPool().catch(() => {})
+    } finally {
+      setWait(null)
+    }
+  }
+  const share = async (l, on) => {
+    if (wait) return
+    if (on && l.lines.some((x) => !x.vi)) return setMsg('Bài còn câu chưa có nghĩa. Mở bài, chờ dịch xong rồi chia sẻ.')
+    setWait(l.id)
+    setMsg(null)
+    try {
+      const { id, title, level, offset, lines } = l
+      await askServer(on ? 'share' : 'unshare', on ? { lesson: { id, title, level, offset, lines } } : { id })
+      await loadPool()
+      setAsk(null)
+      setMsg(on ? `Đã chia sẻ “${title}”. Ai dùng app cũng học được.` : `Đã ngừng chia sẻ “${title}”. Người đã mở bài vẫn giữ bài của họ.`)
+    } catch (e) {
+      setMsg(e.info || 'Chưa làm được. Kiểm tra mạng rồi thử lại.')
+    } finally {
+      setWait(null)
+    }
+  }
   const form = useRef(null)
   const load = () => listLessons().then((x) => (setList(x), x))
   useEffect(() => {
@@ -530,8 +586,11 @@ function Home() {
     setTimeout(() => form.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
   }
   const mine = new Set(list?.map((x) => x.id))
-  const ideas = list ? SUGGEST.filter((v) => !mine.has(v.id)) : []
-  const at = (k) => (list || []).filter((x) => x.level === k).length + ideas.filter((x) => x.level === k).length
+  const inPool = new Set(pool.lessons.map((x) => x.id))
+  const ready = list ? pool.lessons.filter((v) => !mine.has(v.id)) : []
+  // gợi ý chưa có phụ đề: chỉ người thêm bài (admin) mới cần thấy
+  const ideas = list && pool.canShare ? SUGGEST.filter((v) => !mine.has(v.id) && !inPool.has(v.id)) : []
+  const at = (k) => (list || []).filter((x) => x.level === k).length + [...ready, ...ideas].filter((x) => x.level === k).length
   const inLevel = (x) => !level || x.level === level
   const shown = list?.filter(inLevel)
   const fid = youtubeId(f.url)
@@ -571,8 +630,9 @@ function Home() {
         h('button', { type: 'submit', className: 'pcv-btn main', disabled: busy }, busy ? 'Đang tạo bài…' : 'Tạo bài học'),
       ),
     list && h('div', { className: 'pcv-chips', role: 'group', 'aria-label': 'Lọc theo trình độ' }, h(Chip, { on: !level, onClick: () => setLevel(0) }, 'Tất cả'), LEVELS.map((k) => h(Chip, { key: k, on: level === k, onClick: () => setLevel(k) }, 'HSK ' + k, at(k) > 0 && ` (${at(k)})`))),
+    msg && h('div', { className: 'pcv-card pcv-sub', role: 'status' }, msg),
     !list && h('div', { className: 'pcv-sub' }, 'Đang tải…'),
-    shown && !shown.length && !ideas.some(inLevel) && h('div', { className: 'pcv-card pcv-sub' }, 'Chưa có bài ở cấp này. Bấm “Thêm video” để thêm.'),
+    shown && !shown.length && !ready.some(inLevel) && !ideas.some(inLevel) && h('div', { className: 'pcv-card pcv-sub' }, 'Chưa có bài ở cấp này. Bấm “Thêm video” để thêm.'),
     shown?.map((l) => {
       const n = l.lines.length
       const heard = Math.min(n, l.done?.nghe?.length || 0)
@@ -587,15 +647,33 @@ function Home() {
             Link,
             { to: '/listen/video/' + l.id, style: { display: 'flex', gap: 12, alignItems: 'center', flex: 1, minWidth: 0 } },
             thumb(l.id),
-            h('div', { style: { minWidth: 0 } }, h('div', { className: 'pcv-lab', style: { fontSize: 15 } }, l.title), h('div', { className: 'pcv-sub' }, `${l.level ? `HSK ${l.level} · ` : ''}${n} câu`), h('div', { className: 'pcv-sub' }, heard ? `Đã nghe ${heard}/${n}${days > 1 ? ` · ${days} ngày học` : ''}` : 'Chưa học')),
+            h('div', { style: { minWidth: 0 } }, h('div', { className: 'pcv-lab', style: { fontSize: 15 } }, l.title), h('div', { className: 'pcv-sub' }, `${l.level ? `HSK ${l.level} · ` : ''}${n} câu${pool.canShare && inPool.has(l.id) ? ' · Đang chia sẻ' : ''}`), h('div', { className: 'pcv-sub' }, heard ? `Đã nghe ${heard}/${n}${days > 1 ? ` · ${days} ngày học` : ''}` : 'Chưa học')),
           ),
           h(IconBtn, { d: 'more', label: 'Tùy chọn của bài ' + l.title, onClick: () => setAsk(ask === l.id ? null : l.id) }),
         ),
         h('div', { className: 'pcv-bar' }, h('div', { style: { width: (heard / n) * 100 + '%' } })),
+        ask === l.id &&
+          pool.canShare &&
+          h(
+            'div',
+            { className: 'pcv-row' },
+            h(Btn, { cls: 'sm main', disabled: !!wait, onClick: () => share(l, true) }, wait === l.id ? 'Đang gửi…' : inPool.has(l.id) ? 'Cập nhật bản chia sẻ' : 'Cho mọi người cùng học'),
+            inPool.has(l.id) && h(Btn, { cls: 'sm', disabled: !!wait, onClick: () => share(l, false) }, 'Ngừng chia sẻ'),
+          ),
         ask === l.id && h('div', { className: 'pcv-grid', style: { gap: 8 } }, h('span', { className: 'pcv-sub' }, 'Xóa bài này? Câu và từ đã lưu trong Ôn tập vẫn giữ.'), h('div', { className: 'pcv-row' }, h(Btn, { cls: 'sm bad', onClick: () => removeLesson(l.id).then(load).then(() => setAsk(null)) }, 'Xóa bài'), h(Btn, { cls: 'sm', onClick: () => setAsk(null) }, 'Giữ lại'))),
       )
     }),
-    ideas.some(inLevel) && h('h2', { className: 'pcv-h2', style: { marginTop: 4 } }, 'Video gợi ý'),
+    ready.some(inLevel) && h('h2', { className: 'pcv-h2', style: { marginTop: 4 } }, 'Bài có sẵn'),
+    ready.filter(inLevel).map((v) =>
+      h(
+        'div',
+        { key: v.id, className: 'pcv-card', style: { display: 'flex', gap: 12, alignItems: 'center', padding: 12 } },
+        thumb(v.id),
+        h('div', { style: { minWidth: 0, flex: 1 } }, h('div', { className: 'pcv-lab', style: { fontSize: 15 } }, v.title), h('div', { className: 'pcv-sub' }, `HSK ${v.level} · ${v.n} câu · ${fmt(v.len)}`)),
+        h(Btn, { cls: 'sm main', disabled: !!wait, 'aria-label': 'Học bài ' + v.title, onClick: () => openShared(v.id) }, wait === v.id ? 'Đang mở…' : 'Học'),
+      ),
+    ),
+    ideas.some(inLevel) && h('h2', { className: 'pcv-h2', style: { marginTop: 4 } }, 'Video gợi ý, cần dán phụ đề'),
     ideas.filter(inLevel).map((v) =>
       h(
         'div',
@@ -680,10 +758,12 @@ function Lesson({ first, dict, lib }) {
   const [sheet, setSheet] = useState(null) // { word } | { edit: số câu } | { set: true }
   const [note, setNote] = useState(null)
   const [tr, setTr] = useState({ on: false, err: null, no: 0 })
-  const toks = useMemo(() => {
+  const read = useMemo(() => {
     const read = makeReader(dict, first.lines.map((l) => l.hz).join(''), std)
     return first.lines.map((l) => tokenize(l.hz, read))
   }, [first, std])
+  // g: nghĩa của từ trong đúng câu này, chọn theo bản dịch cả câu
+  const toks = useMemo(() => read.map((L, k) => L.map((t, j) => (t.hz ? { ...t, g: gloss(L, j, lines[k]?.vi).text } : t))), [read, lines])
 
   // tiến độ: gom lại, ghi sau 1,5 giây hoặc khi rời màn
   const pend = useRef({ done, last: first.last || 0, dirty: false, t: 0 }).current
@@ -779,7 +859,9 @@ function Lesson({ first, dict, lib }) {
       for (const i of todo) {
         if (!live) break
         try {
-          const text = (await kit.toVi(lines[i].hz, std)).text.trim()
+          // câu chỉ là một từ (再见, 谢谢): từ điển đúng hơn dịch máy
+          const one = toks[i].length === 1 && toks[i][0].hz.length > 1 && gloss(toks[i], 0, '').text.replace(/[!.]+$/, '')
+          const text = one ? one[0].toUpperCase() + one.slice(1) : cleanVi((await kit.toVi(lines[i].hz, std)).text)
           if (!text || CJK.test(text)) throw new Error('Chưa dịch được.')
           fresh[i] = text
           bad = 0
@@ -824,7 +906,7 @@ function Lesson({ first, dict, lib }) {
     if (!lines[i].vi) return setNote('Câu này chưa có nghĩa. Chờ dịch xong hoặc bấm “Sửa câu” rồi lưu.')
     return store({ id: lineId(i), py: pinyinOf(toks[i]), vi: lines[i].vi, hz: lines[i].hz, kind: 'sentence' })
   }
-  const saveWord = (t) => (saved.has('u:' + t.hz) ? setNote('Từ này đã lưu.') : store({ id: 'u:' + t.hz, py: t.py.toLowerCase(), vi: shortVi(t.vi), hz: t.hz, kind: 'word' }))
+  const saveWord = (t) => (saved.has('u:' + t.hz) ? setNote('Từ này đã lưu.') : store({ id: 'u:' + t.hz, py: t.py.toLowerCase(), vi: t.g || shortVi(t.vi), hz: t.hz, kind: 'word' }))
 
   // sang Luyện câu với đúng chữ, đúng nghĩa của câu; thanh "Quay lại video" đưa về đúng câu, đúng chế độ
   const practice = async (list, vi) => {
@@ -952,8 +1034,9 @@ function Lesson({ first, dict, lib }) {
         Sheet,
         { key: sheet.word.hz, title: 'Nghĩa của từ', onClose: () => setSheet(null) },
         h('div', { className: 'pinyin pcv-py big' }, sheet.word.py),
-        h('div', { className: 'pcv-vi' }, sheet.word.vi || 'Từ điển chưa có nghĩa của từ này.'),
-        h('div', { className: 'pcv-row' }, h(Btn, { onClick: () => say(sheet.word.hz) }, h(Icon, { d: 'sound' }), 'Nghe'), h(Btn, { onClick: () => practice([{ ...sheet.word, end: '' }], shortVi(sheet.word.vi)) }, h(Icon, { d: 'learn' }), 'Luyện câu'), h(Btn, { cls: 'main', disabled: !sheet.word.vi || saved.has('u:' + sheet.word.hz), onClick: () => saveWord(sheet.word) }, saved.has('u:' + sheet.word.hz) ? 'Đã lưu' : 'Lưu từ')),
+        h('div', { className: 'pcv-vi' }, sheet.word.g || 'Từ điển chưa có nghĩa của từ này.'),
+        sheet.word.vi && h('div', { className: 'pcv-sub' }, 'Từ điển: ' + sheet.word.vi),
+        h('div', { className: 'pcv-row' }, h(Btn, { onClick: () => say(sheet.word.hz) }, h(Icon, { d: 'sound' }), 'Nghe'), h(Btn, { onClick: () => practice([{ ...sheet.word, end: '' }], sheet.word.g || shortVi(sheet.word.vi)) }, h(Icon, { d: 'learn' }), 'Luyện câu'), h(Btn, { cls: 'main', disabled: !sheet.word.g || saved.has('u:' + sheet.word.hz), onClick: () => saveWord(sheet.word) }, saved.has('u:' + sheet.word.hz) ? 'Đã lưu' : 'Lưu từ')),
       ),
     sheet?.edit >= 0 && h(EditLine, { key: sheet.edit, k: sheet.edit, line: lines[sheet.edit], toks: toks[sheet.edit], v, nudge, setVi, onClose: () => setSheet(null) }),
     note && h('div', { className: 'pcv-toast', role: 'status' }, note),
@@ -1115,13 +1198,14 @@ function Vocabulary({ v, toks, saved, saveWord, say, setWord }) {
     const m = new Map()
     toks.forEach((L, k) =>
       L.forEach((t) => {
-        if (!t.hz || !t.vi) return
+        if (!t.hz || !t.g) return
         const w = m.get(t.hz)
-        if (w) w.n++
-        else m.set(t.hz, { ...t, py: t.py.toLowerCase(), n: 1, k })
+        if (w) w.n++, (w.by[t.g] = (w.by[t.g] || 0) + 1)
+        else m.set(t.hz, { ...t, py: t.py.toLowerCase(), n: 1, k, by: { [t.g]: 1 } })
       }),
     )
-    return [...m.values()]
+    // từ gặp nhiều câu: lấy nghĩa dùng nhiều nhất trong bài
+    return [...m.values()].map((w) => ({ ...w, g: Object.entries(w.by).sort((a, b) => b[1] - a[1])[0][0] }))
   }, [toks])
   if (!words.length) return h('div', { className: 'pcv-card' }, 'Bài này chưa tra được từ nào.')
   return h(
@@ -1135,7 +1219,7 @@ function Vocabulary({ v, toks, saved, saveWord, say, setWord }) {
         h(
           'div',
           { key: w.hz, className: 'pcv-line', style: { alignItems: 'center', padding: '10px 4px 10px 12px' }, onClick: () => setWord(w) },
-          h('div', { style: { flex: 1, minWidth: 0 } }, h('div', { className: 'pinyin pcv-py' }, w.py, w.n > 1 && h('span', { className: 'pcv-sub' }, `  ${w.n} lần`)), h('div', { className: 'pcv-vi' }, shortVi(w.vi))),
+          h('div', { style: { flex: 1, minWidth: 0 } }, h('div', { className: 'pinyin pcv-py' }, w.py, w.n > 1 && h('span', { className: 'pcv-sub' }, `  ${w.n} lần`)), h('div', { className: 'pcv-vi' }, w.g)),
           h('div', { className: 'pcv-acts' }, h(IconBtn, { d: 'sound', label: 'Nghe từ này', onClick: () => say(w.hz) }), h(IconBtn, { d: 'play', label: 'Nghe trong câu', disabled: !v.ready, onClick: () => v.go(w.k) }), h(IconBtn, { d: 'save', fill: saved.has('u:' + w.hz), on: saved.has('u:' + w.hz), label: saved.has('u:' + w.hz) ? 'Đã lưu' : 'Lưu từ vào thẻ ôn', onClick: () => saveWord(w) })),
         ),
       ),

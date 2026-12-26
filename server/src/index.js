@@ -55,6 +55,7 @@ export default {
 
       if (route === '/sync/pull') return json(await pull(env, me, body))
       if (route === '/sync/push') return json(await push(env, me, body))
+      if (route.startsWith('/lessons/')) return json(await lessons(env, me, route.slice(9), body))
 
       if (!underLimit(env, me, route)) return json({ error: 'daily limit reached' }, 429)
       if (route === '/translate') return json(await translate(env, body))
@@ -317,6 +318,54 @@ async function push(env, me, body) {
   }
   if (stmts.length) await env.DB.batch(stmts)
   return { ok: true, saved: stmts.length, upd: lastUpd }
+}
+
+// ---------------------------------------------------------------- kho bài Luyện nghe chung
+// Admin chia sẻ, mọi tài khoản đã duyệt đều mở được. Dùng lại bảng records với user_id = 0 (không tài khoản nào có số này),
+// nên không phải đổi cấu trúc database: store 'bai' = cả bài, 'bai-ten' = tên, cấp độ, số câu.
+const SHARED = 0
+const LESSONS_MAX = 200
+async function lessons(env, me, action, body) {
+  if (me.anonymous) throw fail('Cần đăng nhập tài khoản', 403)
+  if (action === 'list') {
+    const { results } = await env.DB.prepare("SELECT v FROM records WHERE user_id=? AND store='bai-ten' AND del=0 ORDER BY upd LIMIT ?")
+      .bind(SHARED, LESSONS_MAX)
+      .all()
+    return { lessons: results.map((r) => JSON.parse(r.v)), canShare: me.role === 'admin' }
+  }
+  const id = String(body?.id || body?.lesson?.id || '')
+  if (!/^[\w-]{11}$/.test(id)) throw fail('Mã video không đúng')
+  if (action === 'get') {
+    const r = await env.DB.prepare("SELECT v FROM records WHERE user_id=? AND store='bai' AND k=? AND del=0").bind(SHARED, id).first()
+    if (!r) throw fail('Bài này không còn được chia sẻ', 404)
+    return { lesson: JSON.parse(r.v) }
+  }
+  if (me.role !== 'admin') throw fail('Chỉ admin chia sẻ được bài', 403)
+  if (action === 'unshare') {
+    await env.DB.prepare("DELETE FROM records WHERE user_id=? AND store IN ('bai','bai-ten') AND k=?").bind(SHARED, id).run()
+    return { ok: true }
+  }
+  if (action === 'share') {
+    const x = body.lesson || {}
+    const lines = (Array.isArray(x.lines) ? x.lines : [])
+      .map((l) => ({ s: Number(l?.s), e: Number(l?.e), hz: String(l?.hz || '').slice(0, 300), vi: String(l?.vi || '').slice(0, 600), ...(l?.about && { about: true }) }))
+      .filter((l) => l.hz && Number.isFinite(l.s) && l.e > l.s)
+    if (!lines.length) throw fail('Bài chưa có câu nào')
+    if (lines.some((l) => !l.vi)) throw fail('Bài còn câu chưa có nghĩa')
+    const level = Math.min(6, Math.max(1, Math.round(Number(x.level)) || 1))
+    const meta = { id, title: String(x.title || 'Bài nghe').slice(0, 60), level, n: lines.length, len: Math.round(lines[lines.length - 1].e) }
+    const v = JSON.stringify({ id, title: meta.title, level, offset: Number(x.offset) || 0, lines })
+    if (v.length > REC_MAX) throw fail('Bài dài quá', 413)
+    const n = await env.DB.prepare("SELECT COUNT(*) n FROM records WHERE user_id=? AND store='bai-ten' AND k<>?").bind(SHARED, id).first()
+    if (n.n >= LESSONS_MAX) throw fail('Kho chung đã đầy', 413)
+    const put = (store, val) =>
+      env.DB.prepare(
+        'INSERT INTO records (user_id, store, k, v, del, upd) VALUES (?,?,?,?,0,?) ON CONFLICT(user_id, store, k) DO UPDATE SET v=excluded.v, del=0',
+      ).bind(SHARED, store, id, val, Date.now() * 1000)
+    await env.DB.batch([put('bai', v), put('bai-ten', JSON.stringify(meta))])
+    return { ok: true }
+  }
+  throw fail('unknown route', 404)
 }
 
 // ---------------------------------------------------------------- giới hạn dùng AI mỗi ngày

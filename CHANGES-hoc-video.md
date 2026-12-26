@@ -30,3 +30,15 @@ Khi máy mất kho dữ liệu nhưng còn dấu đồng bộ, `sync.js` từng 
 - `assets/hop-nhat.js` + `sync.js`: khi cả hai máy cùng sửa một bản ghi thì gộp. Bài video: gộp tiến độ, ngày học, nghĩa sửa sau thắng. Lịch ôn thẻ: giữ lần ôn gần nhất. Câu đã lưu, cài đặt: không đè phần vừa sửa chưa gửi.
 - Giới hạn: số phút học cùng một ngày trên hai máy lấy số lớn hơn, không cộng.
 - Bài thử hai máy: `../ban-thu/thu-dong-bo.js`. Máy chủ không cần đổi.
+
+## Nghĩa từng từ khớp bản dịch câu (26/12/2026)
+- `assets/nghia-tu.js`: chọn nghĩa của từng từ theo bản dịch cả câu. Thứ tự: bảng từ hay gặp, rồi nghĩa trong từ điển có mặt trong bản dịch, rồi nghĩa thông dụng. Không gọi mạng, không dùng AI.
+- Dùng ở Luyện câu (vá bằng `patches/nghia-tu.mjs`) và Luyện nghe (sheet nghĩa, tab Từ vựng, từ được lưu).
+- Dọn thẻ rác và ngoặc kép thừa trong bản dịch của MyMemory.
+- Giới hạn: bản dịch câu sai thì nghĩa từng từ có thể sai theo; từ không tìm thấy trong bản dịch hiện nghĩa thông dụng.
+
+## Kho bài chung (26/12/2026)
+- Máy chủ: `/lessons/list`, `/lessons/get` (mọi tài khoản đã duyệt), `/lessons/share`, `/lessons/unshare` (chỉ admin). Lưu trong bảng `records` với `user_id = 0`, không đổi cấu trúc database. Phụ đề không nằm trong repo công khai.
+- App: mục "Bài có sẵn" trong Luyện nghe; admin chia sẻ ở menu ⋯ của bài. Máy chủ chưa có tính năng này thì app chỉ không hiện mục đó.
+- Người đã mở bài giữ bản sao riêng: admin sửa hoặc ngừng chia sẻ không đổi bài họ đang có.
+- Đưa lên: máy chủ trước, web sau. Bài thử: `node ../ban-thu/thu-kho-chung.mjs`.

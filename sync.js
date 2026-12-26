@@ -150,7 +150,7 @@ async function api(path, body) {
     signal: AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined,
   })
   if (r.status === 401) throw Object.assign(new Error('auth'), { auth: true })
-  if (!r.ok) throw new Error('sync ' + r.status)
+  if (!r.ok) throw Object.assign(new Error('sync ' + r.status), { status: r.status, info: await r.json().then((x) => x.error, () => '') })
   return r.json()
 }
 
@@ -337,7 +337,7 @@ async function logout({ keepLocal = false } = {}) {
   ls.set(LS.cloud, { url: c.url, user: c.user, key: '', voice: c.voice })
 }
 
-window.PCSync = { syncOnce, logout, state: () => state, cloud }
+window.PCSync = { syncOnce, logout, state: () => state, cloud, api }
 
 // ------------------------------------------------------------ khởi động
 const timeout = (ms) => new Promise((r) => setTimeout(r, ms))
