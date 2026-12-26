@@ -5,7 +5,7 @@ const DAY = 86400000
 const SESSION_DAYS = 180
 const PUSH_MAX = 500 // bản ghi mỗi lần đẩy
 const PULL_MAX = 1000 // bản ghi mỗi lần kéo
-const REC_MAX = 256 * 1024 // 256 KB mỗi bản ghi
+const REC_MAX = 600 * 1024 // ký tự mỗi bản ghi (D1 nhận tối đa 2 MB một dòng); sync.js dùng cùng số này
 const SYNC_STORES = new Set(['library', 'cards', 'attempts', 'listening', 'study', 'kv'])
 const USER_RE = /^[a-z0-9._-]{3,32}$/
 
@@ -352,6 +352,7 @@ async function lessons(env, me, action, body) {
       .filter((l) => l.hz && Number.isFinite(l.s) && l.e > l.s)
     if (!lines.length) throw fail('Bài chưa có câu nào')
     if (lines.some((l) => !l.vi)) throw fail('Bài còn câu chưa có nghĩa')
+    if ([x.title, ...lines.map((l) => l.vi)].some((t) => /[\u3400-\u9fff]/.test(t || ''))) throw fail('Tên bài và nghĩa chỉ viết tiếng Việt')
     const level = Math.min(6, Math.max(1, Math.round(Number(x.level)) || 1))
     const meta = { id, title: String(x.title || 'Bài nghe').slice(0, 60), level, n: lines.length, len: Math.round(lines[lines.length - 1].e) }
     const v = JSON.stringify({ id, title: meta.title, level, offset: Number(x.offset) || 0, lines })

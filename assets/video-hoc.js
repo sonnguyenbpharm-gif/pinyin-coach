@@ -17,7 +17,7 @@ import PronCheck from './pron-check.js'
 import { showBackBar } from './flashcard.js'
 import { mergeDone } from './hop-nhat.js'
 import { gloss, cleanVi } from './nghia-tu.js'
-import { youtubeId, parseTranscript, lineAt, checkDictation, makeReader } from './video-doc.js'
+import { youtubeId, parseTranscript, lineAt, checkDictation, makeReader, dictFor } from './video-doc.js'
 
 const React = interop(reactMod(), 1)
 const J = jsxRuntime()
@@ -160,7 +160,8 @@ const SHARED = 'pc-bai-chung' // danh sách lần trước, để hiện ngay kh
 const askServer = (path, body) => (window.PCSync ? window.PCSync.api('/lessons/' + path, body) : Promise.reject(new Error('Chưa đăng nhập.')))
 const sharedCache = () => {
   try {
-    return JSON.parse(localStorage.getItem(SHARED)) || { lessons: [] }
+    const x = JSON.parse(localStorage.getItem(SHARED))
+    return Array.isArray(x?.lessons) ? x : { lessons: [] }
   } catch {
     return { lessons: [] }
   }
@@ -487,19 +488,27 @@ function Home() {
     })
   useEffect(() => {
     loadPool().catch(() => {})
+    // máy chưa có từ điển (4,8 MB qua mạng): tải sẵn khi người học còn đang chọn bài; chỉ tải, chưa nạp
+    const url = './data/dict.json'
+    const early = setTimeout(async () => {
+      if (!(await caches.match(url).catch(() => 1))) fetch(url).then((r) => r.arrayBuffer()).catch(() => {})
+    }, 1500)
+    return () => clearTimeout(early)
   }, [])
   const openShared = async (id) => {
     if (wait) return
     setWait(id)
     setMsg(null)
     try {
+      // máy khác của bạn có thể đã học bài này: kéo tiến độ về trước
+      if (!(await getLesson(id))) await window.PCSync?.syncOnce({ pullOnly: true }).catch(() => {})
       if (!(await getLesson(id))) {
         const { lesson } = await askServer('get', { id })
         await putLesson({ ...lesson, at: Date.now(), openedAt: Date.now(), done: {}, last: 0 })
       }
       nav('/listen/video/' + id)
     } catch (e) {
-      setMsg(e.status === 404 ? 'Bài này không còn được chia sẻ.' : 'Chưa mở được bài. Kiểm tra mạng rồi thử lại.')
+      setMsg(e.auth ? 'Phiên đăng nhập đã hết hạn. Đăng nhập lại để mở bài.' : e.status === 404 ? 'Bài này không còn được chia sẻ.' : 'Chưa mở được bài. Kiểm tra mạng rồi thử lại.')
       if (e.status === 404) loadPool().catch(() => {})
     } finally {
       setWait(null)
@@ -517,7 +526,7 @@ function Home() {
       setAsk(null)
       setMsg(on ? `Đã chia sẻ “${title}”. Ai dùng app cũng học được.` : `Đã ngừng chia sẻ “${title}”. Người đã mở bài vẫn giữ bài của họ.`)
     } catch (e) {
-      setMsg(e.info || 'Chưa làm được. Kiểm tra mạng rồi thử lại.')
+      setMsg(e.auth ? 'Phiên đăng nhập đã hết hạn. Đăng nhập lại rồi thử tiếp.' : e.info || 'Chưa làm được. Kiểm tra mạng rồi thử lại.')
     } finally {
       setWait(null)
     }
@@ -719,13 +728,32 @@ function useView() {
 }
 const BACK = 'pc-video-back' // chế độ đang học trước khi sang Luyện câu
 
+// Từ của từng bài được cất riêng, nên lần sau mở bài không phải nạp cả từ điển 12 MB.
+// Đổi data/dict.json hoặc cách dictFor chọn từ thì tăng số trong tên kho.
+const WORDS = 'pc-bai-tu-v1'
+async function lessonDict(lesson) {
+  const text = lesson.lines.map((l) => l.hz).join('')
+  let n = 5381
+  for (let i = 0; i < text.length; i++) n = (Math.imul(n, 33) ^ text.charCodeAt(i)) >>> 0
+  const url = new URL(`./__pc/tu/${lesson.id}-${text.length}-${n}`, location.href).href
+  const box = await caches.open(WORDS).catch(() => null)
+  const hit = await box?.match(url).then((r) => r?.json()).catch(() => null)
+  if (hit?.x?.length) return hit
+  const all = await kit.loadDict()
+  if (!all) return null
+  const own = dictFor(all, text)
+  box?.put(url, new Response(JSON.stringify(own))).catch(() => {})
+  return own
+}
+
 function LessonGate({ id }) {
   const [st, setSt] = useState(null)
   const [no, setNo] = useState(0)
   useEffect(() => {
     let live = true
     setSt(null)
-    Promise.all([getLesson(id), kit.loadDict(), kit.loadSimp(), getLibrary()])
+    const got = getLesson(id)
+    Promise.all([got, got.then((l) => (l ? lessonDict(l) : null)), kit.loadSimp(), getLibrary()])
       .then(([lesson, dict, , lib]) => live && setSt({ lesson, dict, lib }))
       .catch((e) => live && setSt({ err: e.message || String(e) }))
     return () => (live = false)
@@ -763,7 +791,11 @@ function Lesson({ first, dict, lib }) {
     return first.lines.map((l) => tokenize(l.hz, read))
   }, [first, std])
   // g: nghĩa của từ trong đúng câu này, chọn theo bản dịch cả câu
-  const toks = useMemo(() => read.map((L, k) => L.map((t, j) => (t.hz ? { ...t, g: gloss(L, j, lines[k]?.vi).text } : t))), [read, lines])
+  const toks = useMemo(() => read.map((L, k) => L.map((t, j) => {
+    if (!t.hz) return t
+    const { text, hit } = gloss(L, j, lines[k]?.vi)
+    return { ...t, g: text, guess: !hit && !!lines[k]?.vi && !!text && text[0] !== '(' }
+  })), [read, lines])
 
   // tiến độ: gom lại, ghi sau 1,5 giây hoặc khi rời màn
   const pend = useRef({ done, last: first.last || 0, dirty: false, t: 0 }).current
@@ -930,6 +962,7 @@ function Lesson({ first, dict, lib }) {
 
   const setVi = (i, x) => {
     if (!x || x === lines[i].vi) return
+    if (CJK.test(x)) return setNote('Nghĩa chỉ viết tiếng Việt, chưa lưu.')
     const old = lines[i].vi
     kit
       .getItem(lineId(i))
@@ -1035,6 +1068,7 @@ function Lesson({ first, dict, lib }) {
         { key: sheet.word.hz, title: 'Nghĩa của từ', onClose: () => setSheet(null) },
         h('div', { className: 'pinyin pcv-py big' }, sheet.word.py),
         h('div', { className: 'pcv-vi' }, sheet.word.g || 'Từ điển chưa có nghĩa của từ này.'),
+        sheet.word.guess && h('div', { className: 'pcv-sub' }, 'Nghĩa thường gặp, chưa khớp được với bản dịch của câu này.'),
         sheet.word.vi && h('div', { className: 'pcv-sub' }, 'Từ điển: ' + sheet.word.vi),
         h('div', { className: 'pcv-row' }, h(Btn, { onClick: () => say(sheet.word.hz) }, h(Icon, { d: 'sound' }), 'Nghe'), h(Btn, { onClick: () => practice([{ ...sheet.word, end: '' }], sheet.word.g || shortVi(sheet.word.vi)) }, h(Icon, { d: 'learn' }), 'Luyện câu'), h(Btn, { cls: 'main', disabled: !sheet.word.g || saved.has('u:' + sheet.word.hz), onClick: () => saveWord(sheet.word) }, saved.has('u:' + sheet.word.hz) ? 'Đã lưu' : 'Lưu từ')),
       ),

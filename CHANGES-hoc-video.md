@@ -42,3 +42,13 @@ Khi máy mất kho dữ liệu nhưng còn dấu đồng bộ, `sync.js` từng 
 - App: mục "Bài có sẵn" trong Luyện nghe; admin chia sẻ ở menu ⋯ của bài. Máy chủ chưa có tính năng này thì app chỉ không hiện mục đó.
 - Người đã mở bài giữ bản sao riêng: admin sửa hoặc ngừng chia sẻ không đổi bài họ đang có.
 - Đưa lên: máy chủ trước, web sau. Bài thử: `node ../ban-thu/thu-kho-chung.mjs`.
+
+## Sửa sau QC (26/12/2026, chưa đưa lên)
+- `sync.js`: đăng xuất khi mất mạng hoặc hết phiên không còn mất dữ liệu; phần chưa gửi được cất trong kho `pinyin-coach-cho-gui` theo tài khoản, đăng nhập lại trên máy đó thì trả về và gửi nốt. Hết phiên thì báo "Phiên đăng nhập đã hết hạn". Đổi tài khoản thì xóa danh sách bài chung, bộ thẻ ôn dở và câu đã dịch. Nút Đăng xuất: `patches/dang-xuat-an-toan.mjs`.
+- `nghia-tu.js`: sửa 几号, 的话, 得, 点, 口, 一边, 超市, họ tên…; nghĩa không khớp bản dịch câu có nhãn "nghĩa thường gặp"; không nhận bản dịch tiếng Anh.
+- Mở bài chung kéo tiến độ về trước; máy chủ từ chối tên và nghĩa có chữ Hán; "Học tiếp" bỏ thẻ đã xóa; `sw.js` không giữ bản thiếu tệp bắt buộc.
+- Bài thử: `ban-thu/thu-dang-xuat.js`, `ban-thu/thu-dong-bo.js` (dán vào console bản thử).
+- `patches/muot-tu-dien.mjs` (chạy sau `nghia-tu.mjs`): dựng bảng tra chữ → âm dần lúc rảnh; số thẻ ở Hôm nay đếm giống Ôn tập.
+- Mỗi bài video cất riêng phần từ điển nó cần (kho `pc-bai-tu-v1`, `dictFor` trong `video-doc.js`), mở lại không nạp cả `dict.json`. **Đổi `data/dict.json` thì tăng số `WORDS` trong `video-hoc.js`.** Đo trên máy Mac: mở lại bài sau khi tải trang 1,3 giây → 0,2 giây.
+- Bản ghi tối đa 600 KB (trước 256 KB), quá cỡ thì báo và giữ trên máy. Số `REC_MAX` ở `sync.js` và `server/src/index.js` phải bằng nhau; đưa máy chủ lên trước web.
+- Còn lại: xóa bài rồi mở lại thì tiến độ cũ có thể về từ máy khác.

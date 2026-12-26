@@ -238,7 +238,8 @@ async function pushAll(db) {
     throw e
   }
 }
-async function pushStores(db, stores) {
+// bản ghi khác với lần gửi trước (kể cả bản đã xóa)
+async function collect(db, stores) {
   let t = performance.now()
   const hash = ls.get(LS.hash, {})
   const map = ls.get(LS.map, {})
@@ -271,6 +272,15 @@ async function pushStores(db, stores) {
     const key = JSON.parse(hk.slice(i + 1))
     out.push({ hk, h: null, rec: { s: store, k: syncKey(store, key, map), del: 1 } })
   }
+  return { out, hash }
+}
+const REC_MAX = 600 * 1024 // như máy chủ
+let big = 0 // số mục quá dài, chỉ nằm trên máy này
+async function pushStores(db, stores) {
+  const { out: all, hash } = await collect(db, stores)
+  // quá dài thì máy chủ không nhận: không gửi, không đánh dấu đã gửi (đăng xuất vẫn cất lại), và báo người học
+  const out = all.filter((x) => !(x.rec.v?.length > REC_MAX))
+  big += all.length - out.length
   for (let i = 0; i < out.length; i += 200) {
     const part = out.slice(i, i + 200)
     await api('/sync/push', { recs: part.map((x) => x.rec) })
@@ -285,7 +295,68 @@ async function wipeLocal(db) {
   const tx = db.transaction([...STORES, 'recordings'], 'readwrite')
   for (const s of [...STORES, 'recordings']) tx.objectStore(s).clear()
   await done(tx)
-  for (const k of [LS.since, LS.hash, LS.map]) ls.del(k)
+  for (const k of [LS.since, LS.hash, LS.map, ...PERSONAL]) ls.del(k)
+}
+// thứ của riêng người học nằm ngoài IndexedDB: danh sách bài chung, bộ thẻ đang ôn dở, câu đã dịch
+const PERSONAL = ['pc-bai-chung', 'pc-fc-session', 'pc-mt-cache-v1']
+
+// ------------------------------------------------------------ phần chưa gửi được khi đổi tài khoản
+// Mất mạng hoặc phiên hết hạn mà đăng xuất: cất phần chưa gửi vào kho riêng theo tên tài khoản,
+// đăng nhập lại đúng tài khoản đó trên máy này thì trả về và gửi nốt. Không xóa khi chưa cất xong.
+const openStash = () =>
+  new Promise((res, rej) => {
+    const r = indexedDB.open(DB_NAME + '-cho-gui', 1)
+    r.onupgradeneeded = () => r.result.createObjectStore('cho')
+    r.onsuccess = () => res(r.result)
+    r.onerror = () => rej(r.error)
+  })
+async function stash(db, owner) {
+  const { out } = await collect(db, STORES)
+  if (!out.length) return 0
+  const box = await openStash()
+  try {
+    const tx = box.transaction('cho', 'readwrite')
+    const os = tx.objectStore('cho')
+    const byKey = new Map(((await req(os.get(owner))) || []).map((r) => [r.s + '|' + r.k, r]))
+    for (const { rec } of out) byKey.set(rec.s + '|' + rec.k, rec)
+    os.put([...byKey.values()], owner)
+    await done(tx)
+  } finally {
+    box.close()
+  }
+  return out.length
+}
+async function unstash(db, owner) {
+  const box = await openStash()
+  try {
+    const recs = await req(box.transaction('cho').objectStore('cho').get(owner))
+    if (!recs?.length) return 0
+    const tx = db.transaction(STORES, 'readwrite')
+    own.add(tx)
+    for (const r of recs) {
+      const os = tx.objectStore(r.s)
+      const [dev, id] = AUTO_INC.has(r.s) ? r.k.split(':') : []
+      if (dev && dev !== deviceId()) continue // của máy khác: máy chủ đã có
+      const key = dev ? Number(id) : JSON.parse(r.k)
+      dirty.add(r.s)
+      if (r.del) {
+        os.delete(key)
+        continue
+      }
+      let v = dec(JSON.parse(r.v))
+      if (os.keyPath) v = { ...v, [os.keyPath]: key }
+      const cur = await req(os.get(key))
+      const keep = cur === undefined ? v : merge(r.s, key, cur, v, true, true)
+      os.keyPath ? os.put(keep) : os.put(keep, key)
+    }
+    await done(tx)
+    const t2 = box.transaction('cho', 'readwrite')
+    t2.objectStore('cho').delete(owner)
+    await done(t2)
+    return recs.length
+  } finally {
+    box.close()
+  }
 }
 
 async function syncOnce({ pullOnly = false } = {}) {
@@ -300,11 +371,15 @@ async function syncOnce({ pullOnly = false } = {}) {
     const db = await openDB()
     try {
       const owner = ls.get(LS.user)
-      if (owner && owner !== c.user) await wipeLocal(db)
+      if (owner && owner !== c.user) {
+        await stash(db, owner)
+        await wipeLocal(db)
+      }
       ls.set(LS.user, c.user) // dữ liệu hiện có trên máy (nếu chưa gắn ai) thuộc về tài khoản này
-      const pulled = await pullAll(db)
+      const pulled = (await pullAll(db)) + (await unstash(db, c.user))
+      if (!pullOnly) big = 0
       const pushed = pullOnly ? 0 : await pushAll(db)
-      state = { status: 'ok', at: Date.now(), error: '', pulled, pushed }
+      state = { status: 'ok', at: Date.now(), error: '', pulled, pushed, big }
       ls.set(LS.last, state.at)
       return state
     } catch (e) {
@@ -321,9 +396,18 @@ async function syncOnce({ pullOnly = false } = {}) {
 
 // đăng xuất: đẩy nốt dữ liệu, rồi xóa dữ liệu học trên máy (máy dùng chung không lộ dữ liệu)
 async function logout({ keepLocal = false } = {}) {
+  let kept = 0 // số mục chưa gửi được, đang cất trên máy này
   try {
     await syncOnce()
   } catch {}
+  if (!keepLocal) {
+    const db = await openDB()
+    try {
+      kept = await stash(db, ls.get(LS.user) || cloud().user) // lỗi ở đây thì dừng, không xóa gì
+    } finally {
+      db.close()
+    }
+  }
   try {
     await api('/auth/logout')
   } catch {}
@@ -335,6 +419,7 @@ async function logout({ keepLocal = false } = {}) {
   }
   const c = ls.get(LS.cloud, {}) || {}
   ls.set(LS.cloud, { url: c.url, user: c.user, key: '', voice: c.voice })
+  return { kept }
 }
 
 window.PCSync = { syncOnce, logout, state: () => state, cloud, api }
@@ -361,21 +446,38 @@ async function boot() {
     const a = document.activeElement
     return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)
   }
-  const refresh = (auto, text = 'Có dữ liệu mới từ máy khác') => {
+  const refresh = (auto, text = 'Có dữ liệu mới từ máy khác', label = 'Cập nhật', act = () => location.reload()) => {
     if (auto && !busy()) return location.reload()
     if (document.getElementById('pc-sync-bar')) return
     const bar = document.createElement('div')
     bar.id = 'pc-sync-bar'
     bar.style.cssText =
-      'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));z-index:9999;display:flex;gap:10px;align-items:center;padding:10px 14px;border-radius:14px;background:#0f172a;color:#fff;font:14px system-ui;box-shadow:0 6px 20px rgba(0,0,0,.25)'
+      'position:fixed;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 24px);bottom:calc(84px + env(safe-area-inset-bottom));z-index:9999;display:flex;gap:10px;align-items:center;padding:10px 14px;border-radius:14px;background:#0f172a;color:#fff;font:14px system-ui;box-shadow:0 6px 20px rgba(0,0,0,.25)'
     bar.innerHTML = `<span>${text}</span>`
     const b = document.createElement('button')
-    b.textContent = 'Cập nhật'
-    b.style.cssText = 'background:#16a34a;color:#fff;border:0;border-radius:10px;padding:6px 12px;font:600 14px system-ui'
-    b.onclick = () => location.reload()
+    b.textContent = label
+    b.style.cssText = 'background:#16a34a;color:#fff;border:0;border-radius:10px;padding:10px 12px;white-space:nowrap;font:600 14px system-ui'
+    b.onclick = act
     bar.appendChild(b)
     document.body.appendChild(bar)
   }
+  // phiên hết hạn hoặc bị thu hồi: báo ngay, không để ngừng đồng bộ âm thầm; dữ liệu trên máy giữ nguyên
+  const expired = () => {
+    if (state.status !== 'auth' || !cloud().key) return
+    refresh(false, 'Phiên đăng nhập đã hết hạn', 'Đăng nhập lại', () => {
+      const c = ls.get(LS.cloud, {}) || {}
+      ls.set(LS.cloud, { ...c, key: '' })
+      location.reload()
+    })
+  }
+  let toldBig = false
+  window.addEventListener('pc-sync', () => {
+    expired()
+    if (state.status !== 'ok' || !state.big || toldBig) return
+    toldBig = true
+    refresh(false, `${state.big} mục quá dài, chỉ lưu trên máy này`, 'Đã hiểu', () => document.getElementById('pc-sync-bar')?.remove())
+  })
+  expired()
   if (late) start.then((r) => r && r.pulled && refresh(!touched)).catch(() => {})
   setInterval(() => {
     if (document.visibilityState !== 'visible') return

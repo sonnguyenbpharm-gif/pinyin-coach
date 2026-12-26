@@ -139,7 +139,7 @@ const TABLE = `
 米:mét|gạo|cơm
 门:cửa|cổng
 门口:cửa|cổng
-话:lời nói|lời|nói
+话:lời nói|lời|chuyện|điều
 字:chữ
 国:nước|quốc gia
 头:đầu
@@ -184,6 +184,8 @@ const TABLE = `
 湿:ướt|ẩm ướt|ẩm
 牡丹花:hoa mẫu đơn
 不敢:không dám
+祝:chúc
+病:ốm|bệnh
 是不是:có phải … không|phải không>phải không?|có phải>có phải … không
 很:rất|lắm|quá|khá|thật|nhiều>rất
 非常:rất|vô cùng|cực kỳ|lắm
@@ -199,6 +201,26 @@ const TABLE = `
 还是:vẫn|hay là|hay|hoặc|nên
 再:lại|nữa>(thêm) nữa|thêm|rồi hãy|mới
 又:lại|vừa
+几号:ngày mấy|mùng mấy|ngày bao nhiêu|số mấy|số bao nhiêu
+几月:tháng mấy
+几点:mấy giờ
+差一点:suýt nữa|suýt|chút nữa|gần
+一边:vừa|một bên
+口:(lượng từ cho người trong nhà)|miệng|ngụm|miếng
+份:(lượng từ)|phần|suất|bản
+辆:(lượng từ)|chiếc
+双:đôi
+国人:người nước
+把门:cửa>(đưa “cửa” lên trước động từ)|gác cửa
+长:dài|lớn lên|trông|mọc
+越南:Việt Nam
+中国:Trung Quốc
+老挝:Lào
+寮国:Lào
+泰国:Thái Lan
+韩国:Hàn Quốc
+日本:Nhật Bản|Nhật
+超市:siêu thị
 就:thì|ngay|chính là|liền|chỉ|là
 就是:chính là|là|tức là
 才:mới
@@ -258,7 +280,7 @@ const TABLE = `
 做:làm|nấu
 打:đánh|gọi|chơi|mở|bấm
 打算:định|dự định
-开:mở|lái|nở|bật|họp
+开:mở|lái|nở|bật|họp|sôi|chạy
 吃:ăn|uống>uống (thuốc)
 喝:uống
 买:mua
@@ -284,7 +306,7 @@ const TABLE = `
 一下:một chút|một lát|chút|thử|tí
 一些:một ít|một số|vài|một vài
 一起:cùng|cùng nhau|cùng với
-点:giờ|chút|điểm|gọi>gọi (món)|một chút
+点:giờ|một chút|chút|điểm|gọi>gọi (món)
 块:(lượng từ)|tệ>tệ (tiền)|đồng>đồng (tiền)|miếng|cục
 个:(lượng từ)|cái|quả|người|con
 本:cuốn|quyển|(lượng từ)
@@ -327,8 +349,8 @@ const TABLE = `
 得:(nối động từ với kết quả)|phải|được
 地:(đứng sau từ chỉ cách làm)
 吗:không>không? (câu hỏi)|chưa>chưa? (câu hỏi)|à>à? (câu hỏi)|(câu hỏi có/không)
-吧:nhé|đi|chứ|nhỉ|thôi|(gợi ý, phỏng đoán)
-呢:thì sao|còn>còn … thì sao|vậy|thế|đây|nhỉ|(nhấn câu hỏi)
+吧:nhé|thôi|chứ|nhỉ|đi|(gợi ý, phỏng đoán)
+呢:(nhấn câu)|thì sao|còn>còn … thì sao|vậy|thế|đây|nhỉ
 啊:à|nhé|vậy|đấy|ạ|(cảm thán)
 呀:à|nhé|vậy|(cảm thán)
 嗯:ừ|vâng
@@ -363,9 +385,15 @@ export function senses(vi) {
   return String(vi || '')
     .replace(/\((?:LT|CL)[^)]*\)/g, '')
     .split(/[;；]/)
-    .map((x) => x.trim())
-    .filter((x) => x && !/…$/.test(x) && !/viết tắt/.test(x.split(',')[0]))
+    .map((x) =>
+      x
+        .replace(/\([^)]*viết tắt[^)]*\)?/g, '')
+        .replace(/[,\s]*viết tắt .*$/, '')
+        .trim(),
+    )
+    .filter((x) => x && !/…$/.test(x) && !/^xem [a-zü:]+\d|tiếng lóng|\(lóng/i.test(x))
 }
+const SURNAME = /^[王李张刘陈杨赵黄周吴徐孙胡朱高林何郭马罗梁宋郑谢韩唐冯于董萧程曹袁邓许傅沈曾彭吕苏卢蒋蔡贾丁魏薛叶阮范]$/
 const bareSense = (x) => x.replace(/\([^)]*\)/g, ' ').replace(/\[[^\]]*\]/g, ' ').replace(/\s*\.{2,}.*$/, '').replace(/[?!~]/g, '').replace(/\s+/g, ' ').trim()
 // "quả táo", "cái ô", "sự chuẩn bị": bản dịch câu thường bỏ chữ đầu
 const HEAD = /^(cái|quả|trái|con|chiếc|cây|màu|sự|việc|bị|người|bông|tiền|thành phố|tỉnh)\s+/i
@@ -386,8 +414,22 @@ export function gloss(words, k, sentence) {
     if (has(s, ' đang ')) return say('đang')
     return say(next && !place ? 'đang' : 'ở', false)
   }
+  // 要不要, 会不会: vế sau chỉ để hỏi
+  if (hz[0] === '不' && hz.length > 1 && prev === hz.slice(1)) return say('hay không')
+  if (/^阿.$/.test(hz) || (prev === '姓' && hz.length === 1 && !/什|啥/.test(hz)) || (SURNAME.test(hz) && /^(先生|小姐|太太|女士|老师|医生|经理|老板|总)$/.test(next))) return say('(tên riêng)')
+  if (hz === '的话' && !has(s, ' nếu ') && !has(s, ' thì ')) return say('lời (của)')
+  if (hz === '得' && /^(được|nhận|giành)/.test(dict || '')) {
+    for (const c of ['bị', 'mắc', 'đạt', 'giành', 'nhận', 'được']) if (has(s, ` ${c} `)) return say(c)
+    return say('được, nhận', false)
+  }
+  if (hz === '长' && next === '得') return say('trông')
+  if (hz === '呢' && words.length <= 2) return say('thì sao')
+  if (hz === '点' && !NUM.test(prev) && !/^(几|几十|两|半)$/.test(prev)) {
+    for (const c of ['một chút', 'chút', 'gọi', 'điểm', 'một ít']) if (has(s, ` ${c} `)) return say(c === 'gọi' ? 'gọi (món)' : c)
+    return say('(một) chút', false)
+  }
   if (hz === '的') {
-    if (!next) return say('(nhấn mạnh, không dịch)')
+    if (!next) return say(has(s, ' của ') && PERSON.test(prev) ? 'của' : '(nhấn mạnh, không dịch)')
     return has(s, ' của ') && PERSON.test(prev) ? say('của') : say('(nối với danh từ, không dịch)')
   }
   if (hz === '了') return has(s, ' rồi ') && !next ? say('rồi') : has(s, ' đã ') ? say('đã') : has(s, ' rồi ') ? say('rồi') : say('(đã xong hoặc vừa thay đổi)')
@@ -422,6 +464,9 @@ export function gloss(words, k, sentence) {
   if (first.split(' ').length > 5) first = first.split(',')[0].trim()
   return say(first, false)
 }
+
+/** Dịch vụ đôi khi trả tiếng Anh: từ ba chữ trở lên mà không có dấu nào thì không coi là tiếng Việt. */
+export const isVi = (t) => !/^[\x00-\x7F]*$/.test(t) || String(t).trim().split(/\s+/).length < 3
 
 /** Dọn rác của dịch vụ dịch: thẻ <x id=…/>, ngoặc kép bọc cả câu. */
 export const cleanVi = (t) =>

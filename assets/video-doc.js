@@ -255,6 +255,31 @@ const ALONE = {
   女儿: () => ['nv3 er2', 'con gái'],
   嗯: () => ['en5', 'ừ, vâng'],
 }
+/** Phần từ điển đủ để makeReader đọc đoạn này: một bài chỉ cần vài trăm mục trong 130.000 mục. */
+export function dictFor(dict, text) {
+  // bảng tra theo mã ký tự: chạy qua cả từ điển nhanh hơn nhiều so với Set
+  const mine = new Uint8Array(65536)
+  for (let i = 0; i < text.length; i++) mine[text.charCodeAt(i)] = 1
+  const lists = Object.values(dict)
+  const own = new Set()
+  const out = []
+  const scan = (keep) => {
+    for (let n = 0; n < lists.length; n++) {
+      const list = lists[n]
+      for (let m = 0; m < list.length; m++) if (keep(list[m][1])) out.push(list[m])
+    }
+  }
+  const all = (hz) => {
+    for (let i = 0; i < hz.length; i++) if (!mine[hz.charCodeAt(i)]) return false
+    return true
+  }
+  scan((hz) => all(hz) && !!own.add(hz))
+  // chữ không có mục riêng: makeReader lấy âm trong từ ghép, nên giữ cả các từ ghép có chữ đó
+  const lone = [...new Set(text)].filter((c) => CJK.test(c) && !own.has(c))
+  if (lone.length) scan((hz) => hz.length > 1 && lone.some((c) => hz.includes(c)) && !all(hz))
+  return { x: out }
+}
+
 /**
  * Dựng bộ đọc từ từ điển của app { khóa: [[âm có số, chữ, thứ hạng thông dụng, nghĩa]] }.
  * read(đoạn chữ Trung) → [{ py, hz, vi }]: chọn cách cắt có tổng độ thông dụng cao nhất.

@@ -550,7 +550,11 @@ function DeckList({ onMode, dir, setDir }) {
         'Chưa có câu nào. Vào Luyện câu, bấm nút dấu trang cạnh câu để lưu; câu sẽ tự vào bộ thẻ ở đây.',
       ),
     )
-  const last = readSession()
+  // thẻ đã xóa (ở máy này hoặc máy khác) thì không mời học tiếp
+  const have = new Set(data.cards.map((c) => c.id))
+  const kept = readSession()
+  const ids = kept ? kept.ids.filter((id) => have.has(id)) : []
+  const last = ids.length ? { ...kept, ids } : null
   const go = (key) => '/review?deck=' + encodeURIComponent(key)
   return h(
     'div',
