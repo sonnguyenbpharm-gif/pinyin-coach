@@ -54,3 +54,11 @@ node patches/cham-ro.mjs && node patches/giong-may.mjs     # đúng thứ tự n
 - mǎi/mài và các cặp trong MIX: không nới ngưỡng thanh 3 → 4 như các tiếng khác.
 - Thử 10 câu dễ đến khó (hai giọng máy): 20/20 câu đọc đúng đạt; n/l, r/l và thanh cuối câu trong câu dài còn lọt nhiều.
 - Giọng đọc: thiếu giọng của chuẩn đang chọn thì dùng giọng Trung còn lại; không phát được thì luôn hiện chữ báo; Cài đặt có tên giọng và nút Nghe thử.
+
+## Dẫn cài giọng đọc cho máy không có tiếng, 27/12/2026
+
+- Máy đọc được tiếng Trung không thấy gì thêm. Máy không có giọng Trung, hoặc bấm Nghe mà không ra tiếng, thì app hiện "Máy này chưa đọc được tiếng Trung" với nút "Cài giọng đọc".
+- Khung hướng dẫn (`assets/cai-giong.js`) có ba bước: thử loa bằng tiếng bíp, tải giọng có sẵn của máy, nghe thử và chọn giọng. Tải xong quay lại thì app tự sang bước nghe thử; đóng app giữa chừng thì mở lại làm tiếp.
+- Cài đặt có thêm nút "Không nghe thấy?" cho trường hợp máy báo đã đọc mà thật ra im, app không tự nhận ra được.
+- Trang web không được phép tự tải giọng của Apple hay tự mở Cài đặt của iPhone.
+- Vá bằng `patches/cai-giong.mjs`, chạy sau `giong-may.mjs`.
