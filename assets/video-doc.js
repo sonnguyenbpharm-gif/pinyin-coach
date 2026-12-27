@@ -137,13 +137,26 @@ function readCues(raw) {
   return cues.sort((a, b) => a.s - b.s)
 }
 
+// tiêu đề trong video đọc giáo trình ("text 1. 课文 1", "课文 2"), không phải lời thoại.
+// "课文" trong câu nói thật (我们读课文) phải giữ: chỉ bỏ khi có chữ "text" đứng trước, có số ở đầu dòng, hoặc đứng một mình.
+const unhead = (t) =>
+  t
+    .replace(/(?:HSK\s*\d*\s*)?(?:standard\s+course\s+)?\btext\s*\d*\s*[.:：]?\s*课文\s*\d*\s*[.:：]?/gi, ' ')
+    .replace(/^\s*课文\s*(?:\d+\s*[.:：]?|$)/, ' ')
+    .trim()
+
 function zhCues(raw) {
   const out = []
   for (const c of readCues(raw)) {
     // phụ đề hai thứ tiếng: chỉ giữ dòng có chữ Trung
-    const zh = clean(c.t.split('\n').filter((x) => CJK.test(x)).join(' '))
-    if (!CJK.test(zh)) continue
+    const full = clean(c.t.split('\n').filter((x) => CJK.test(x)).join(' '))
+    const zh = unhead(full)
     const last = out[out.length - 1]
+    if (!CJK.test(zh)) {
+      // dòng chỉ có tiêu đề: bỏ, nhưng câu trước dừng ở đây chứ không kéo qua tiêu đề
+      if (CJK.test(full) && last && c.s > last.s) last.e = Math.min(last.e ?? Infinity, c.s)
+      continue
+    }
     if (last && last.zh === zh && c.s - last.s < 1) continue
     if (last && last.s === c.s) last.zh += ' ' + zh
     else out.push({ s: c.s, e: c.e, zh })
@@ -431,6 +444,16 @@ async function grab(app) {
   const id = (location.href.match(/(?:[?&]v=|\/shorts\/|\/live\/)([\w-]{11})/) || [])[1]
   if (!/(^|\.)youtube\.com$/.test(location.hostname) || !id) return alert('Mở một video trên YouTube trước, rồi bấm “Lấy phụ đề”.')
   if (document.getElementById('pc-lay')) return
+  // hỏi trình phát trước: video không có phụ đề tiếng Trung thì báo ngay, khỏi chờ
+  const info = document.getElementById('movie_player')?.getPlayerResponse?.()
+  if (info?.videoDetails?.videoId === id) {
+    const has = (info.captions?.playerCaptionsTracklistRenderer?.captionTracks || []).map((x) => x.languageCode)
+    if (!has.some((x) => /^(zh|cmn)/.test(x)))
+      return alert(
+        (has.length ? 'Video này có phụ đề nhưng không có tiếng Trung.' : 'Video này không có phụ đề. Chữ bạn thấy trên hình (nếu có) là chữ in sẵn, nút không đọc được.') +
+          '\n\nHãy chọn video khác: trong app bấm “Mở YouTube” để chỉ hiện các video có phụ đề.',
+      )
+  }
   const box = document.createElement('div')
   box.id = 'pc-lay'
   box.style.cssText = 'position:fixed;top:72px;left:50%;transform:translateX(-50%);z-index:99999;background:#0f172a;color:#fff;padding:14px 20px;border-radius:12px;font:600 15px system-ui'
@@ -639,7 +662,7 @@ async function grab(app) {
     const zh = await read('zh-CN')
     if (!/[㐀-鿿]{2}/.test(zh.replace(/\d+\s*(分钟|秒钟|小时)/g, ''))) {
       box.remove()
-      return alert('Không lấy được phụ đề tiếng Trung. Có thể video này không có; hãy chọn video khác hoặc bấm lại một lần.')
+      return alert('Chưa đọc được phụ đề tiếng Trung. Tải lại trang YouTube rồi bấm lại một lần; vẫn không được thì chọn video khác.')
     }
     say('Đang lấy phụ đề tiếng Việt…')
     const vi = await read('vi')

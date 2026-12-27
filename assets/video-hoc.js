@@ -129,6 +129,12 @@ const LEVELS = [1, 2, 3, 4, 5, 6]
 // Video gợi ý: chỉ có link tới kênh gốc, không kèm phụ đề của kênh
 const SUGGEST = [
   { id: 'o51Dsn7YTjw', level: 1, title: 'Cuộc sống của Mary', about: 'Đời thường', by: 'Mandarin Click', len: '3:29' },
+  // bài khóa Giáo trình chuẩn HSK 1, bài 1–5; đã kiểm 27/12/2026: cho nhúng, có phụ đề zh-Hans của kênh
+  { id: '8rF4nh1-0n0', level: 1, title: 'Bài 1: Xin chào', about: 'Chào hỏi', by: 'ExcellentChinese', len: '3:16' },
+  { id: 'nnWHNgUb5n8', level: 1, title: 'Bài 2: Cảm ơn bạn', about: 'Cảm ơn, tạm biệt', by: 'ExcellentChinese', len: '3:47' },
+  { id: 'z6NEcgeFcJk', level: 1, title: 'Bài 3: Bạn tên là gì?', about: 'Giới thiệu bản thân', by: 'ExcellentChinese', len: '5:20' },
+  { id: 'DbOGc5hs9UU', level: 1, title: 'Bài 4: Cô ấy là cô giáo tiếng Trung của tôi', about: 'Người quen', by: 'ExcellentChinese', len: '8:00' },
+  { id: 'hYhcdK3trjE', level: 1, title: 'Bài 5: Con gái cô ấy năm nay 20 tuổi', about: 'Gia đình, tuổi tác', by: 'ExcellentChinese', len: '7:04' },
   { id: 'RsK2Ro4R5pQ', level: 2, title: 'Trời mưa ở công viên', about: 'Thời tiết', by: 'Two days', len: '4:36' },
 ]
 // bài lưu trước 26/12/2026 có thể mang chữ bị bảng phồn → giản đổi nhầm (什幺); sửa lại và dịch lại câu đó
@@ -562,6 +568,8 @@ function VideoCheck({ id, onResult }) {
 
 // Cài và dùng nút "Lấy phụ đề" trên thanh dấu trang (chỉ trình duyệt máy tính)
 const GRABBED = 'pc-nut-phu-de'
+// trang tìm kiếm YouTube với bộ lọc "Phụ đề" bật sẵn
+const FIND = 'https://www.youtube.com/results?search_query=' + encodeURIComponent('HSK 1 听力') + '&sp=EgIoAQ%253D%253D'
 function GrabHelp({ id }) {
   const [again, setAgain] = useState(false)
   const [tip, setTip] = useState(false)
@@ -573,7 +581,7 @@ function GrabHelp({ id }) {
   }, [has])
   if (!matchMedia('(pointer:fine)').matches) return h('div', { className: 'pcv-sub' }, 'Lấy phụ đề tự động cần làm trên máy tính. Bài tạo xong sẽ tự có trên điện thoại.')
   const mac = /Mac/.test(navigator.platform)
-  const open = h('a', { href: id ? `https://www.youtube.com/watch?v=${id}` : 'https://www.youtube.com/', target: '_blank', rel: 'noreferrer', className: 'pcv-btn sm' }, id ? 'Mở video trên YouTube' : 'Mở YouTube')
+  const open = h('a', { href: id ? `https://www.youtube.com/watch?v=${id}` : FIND, target: '_blank', rel: 'noreferrer', className: 'pcv-btn sm' }, id ? 'Mở video trên YouTube' : 'Mở YouTube')
   if (has)
     return h(
       'div',

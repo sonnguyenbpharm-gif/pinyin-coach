@@ -76,6 +76,14 @@ assert.ok(code.endsWith('("https://a.b/c/")') && !/\b(parseTranscript|viCues|CJK
 const zh0 = '0:01\n1秒钟\n玛丽今年十八岁。\n0:09\n9秒钟\n她是学生。'
 assert.deepEqual(readGrab(JSON.stringify({ id, zh: zh0, vi: '0:01\n1 giây\nNăm nay Mary 18 tuổi.' })), { id, zh: zh0, vi: '0:01\n1 giây\nNăm nay Mary 18 tuổi.' })
 assert.equal(readGrab(JSON.stringify({ id, zh: zh0, vi: '0:01\nMary is a student.' })).vi, '')
+// video không có phụ đề tiếng Trung: báo ngay, không mở trang nào
+for (const [tracks, say] of [[undefined, /không có phụ đề\./], [[{ languageCode: 'en' }], /không có tiếng Trung/]]) {
+  let told = ''
+  const g = { location: { href: 'https://www.youtube.com/watch?v=' + id, hostname: 'www.youtube.com' }, alert: (t) => (told = t) }
+  g.document = { getElementById: (x) => (x === 'movie_player' ? { getPlayerResponse: () => ({ videoDetails: { videoId: id }, captions: { playerCaptionsTracklistRenderer: { captionTracks: tracks } } }) } : null) }
+  await new Function('location', 'alert', 'document', 'return ' + code)(g.location, g.alert, g.document)
+  assert.match(told, say)
+}
 // gói có đường tiếng: mốc câu phải theo chỗ giọng nói bắt đầu
 {
   const { align, readSound } = await import('../assets/canh-gio.js')
@@ -92,4 +100,10 @@ assert.equal(readGrab(JSON.stringify({ id, zh: zh0, vi: '0:01\nMary is a student
   assert.ok(!loud || loud.every((x) => !x.sure))
 }
 for (const bad of [null, '', '{', '{}', JSON.stringify({ id: '<img src=x>', zh: zh0 }), JSON.stringify({ id, zh: '0:01\nhello' })]) assert.equal(readGrab(bad), null)
+// tiêu đề của video đọc giáo trình không thành câu học; "课文" trong lời nói thật thì giữ
+{
+  const x = parseTranscript('0:00\nHSK1 standard course text 课文\n0:08\nlesson 3, page 14\n0:15\ntext 1. 课文 1\n0:20\n你好！\n0:30\ntext 2 课文2 你是老师吗？\n0:40\n我是学生。\n0:45\n课文 3\n0:50\n我们读课文。\n0:55\n课文很难。\n1:00\n老师好。 text 3. 课文 3 你是中国人吗？')
+  assert.deepEqual(x.map((l) => l.hz), ['你好！', '你是老师吗？', '我是学生。', '我们读课文。', '课文很难。', '老师好。', '你是中国人吗？'])
+  assert.equal(x[2].e, 45)
+}
 console.log('Bài thử video: đạt hết')
