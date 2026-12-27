@@ -296,9 +296,13 @@ async function wipeLocal(db) {
   for (const s of [...STORES, 'recordings']) tx.objectStore(s).clear()
   await done(tx)
   for (const k of [LS.since, LS.hash, LS.map, ...PERSONAL]) ls.del(k)
+  for (const k of PERSONAL_TAB) sessionStorage.removeItem(k)
+  const c = ls.get(LS.cloud)
+  if (c?.voice) ls.set(LS.cloud, { ...c, voice: false })
 }
 // thứ của riêng người học nằm ngoài IndexedDB: danh sách bài chung, bộ thẻ đang ôn dở, câu đã dịch
-const PERSONAL = ['pc-bai-chung', 'pc-fc-session', 'pc-mt-cache-v1']
+const PERSONAL = ['pc-bai-chung', 'pc-fc-session', 'pc-mt-cache-v1', 'pc-mic-ok2', 'pc-pron-hear']
+const PERSONAL_TAB = ['pc-vi-said', 'pc-hz-hints', 'pc-mic-zh-ai']
 
 // ------------------------------------------------------------ phần chưa gửi được khi đổi tài khoản
 // Mất mạng hoặc phiên hết hạn mà đăng xuất: cất phần chưa gửi vào kho riêng theo tên tài khoản,
@@ -371,9 +375,12 @@ async function syncOnce({ pullOnly = false } = {}) {
     const db = await openDB()
     try {
       const owner = ls.get(LS.user)
-      if (owner && owner !== c.user) {
-        await stash(db, owner)
-        await wipeLocal(db)
+      if (owner !== c.user) {
+        await api('/auth/me') // máy chủ xác nhận đúng tài khoản rồi mới đổi chủ dữ liệu trên máy; sai thì dừng, giữ nguyên
+        if (owner) {
+          await stash(db, owner)
+          await wipeLocal(db)
+        }
       }
       ls.set(LS.user, c.user) // dữ liệu hiện có trên máy (nếu chưa gắn ai) thuộc về tài khoản này
       const pulled = (await pullAll(db)) + (await unstash(db, c.user))
