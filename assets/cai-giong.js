@@ -12,6 +12,8 @@ const store = (k, v) => {
 const ua = navigator.userAgent
 const IOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)
 const ANDROID = /Android/.test(ua)
+// app đang mở trong trình duyệt nhỏ của Messenger, Facebook, Zalo...
+const TRONG = (/Messenger|Instagram|Zalo|FB_IAB|FBAN|FBAV|\bLine\//.exec(ua) || [''])[0].replace(/^FB.*/, /MessengerForiOS|MESSENGER|Orca/i.test(ua) ? 'Messenger' : 'Facebook').replace('Line/', 'Line')
 const PATH = IOS
   ? ['Mở **Cài đặt** → **Trợ năng** → **Nội dung được đọc**. iOS mới ghi là **Đọc & Nói**.', 'Chạm **Giọng nói** → **Tiếng Trung**.', 'Tải **Tingting** (phổ thông) hoặc **Meijia** (Đài Loan). Nên dùng Wi-Fi và chờ tải xong.', 'Quay lại đây. App tự nhận ra giọng mới.']
   : ANDROID
@@ -114,10 +116,24 @@ export function open(start) {
     store(STEP, String(n))
     const X = E('button', { type: 'button', className: 'dong', textContent: '×', onclick: close })
     X.setAttribute('aria-label', 'Đóng')
-    box.replaceChildren(E('div', { className: 'dau' }, E('h2', { textContent: ['', 'Thử loa', 'Tải giọng tiếng Trung', 'Nghe thử giọng'][n] }), X), E('div', { className: 'buoc', textContent: `Bước ${n}/3` }))
+    box.replaceChildren(E('div', { className: 'dau' }, E('h2', { textContent: ['Mở app bằng ' + (IOS ? 'Safari' : 'Chrome'), 'Thử loa', 'Tải giọng tiếng Trung', 'Nghe thử giọng'][n] }), X), n ? E('div', { className: 'buoc', textContent: `Bước ${n}/3` }) : '')
     if (note) box.append(P(note, 'bao'))
     const nut = E('div', { className: 'nut' })
-    if (n === 1) {
+    if (n === 0) {
+      const tb = IOS ? 'Safari' : 'Chrome'
+      box.append(
+        P(`Bạn đang mở app bên trong **${TRONG}**, nên giọng đọc có thể không ra tiếng. Hãy mở app bằng **${tb}**:`),
+        E('ol', {}, ...[`Chạm dấu **•••** ở góc màn hình, chọn mở bằng **${tb}** hoặc **trình duyệt**.`, `Không thấy mục đó thì bấm **Chép địa chỉ app** ở dưới, mở ${tb} rồi dán vào.`, 'Đăng nhập lại đúng tài khoản của bạn, rồi bấm **Nghe** để thử.'].map((t) => rich(E('li', {}), t))),
+      )
+      nut.append(
+        B('Chép địa chỉ app', async (e) => {
+          const dc = location.origin + location.pathname
+          const ok = await navigator.clipboard.writeText(dc).then(() => 1, () => 0)
+          e.target.textContent = ok ? `Đã chép, mở ${tb} rồi dán` : dc
+        }, 'chinh'),
+        B('Vẫn thử ở đây', () => go(1)),
+      )
+    } else if (n === 1) {
       box.append(P('Bấm nút dưới đây. Bạn sẽ nghe hai tiếng bíp.'))
       const hoi = [B('Có nghe tiếng bíp', () => go(G().ds().length ? 3 : 2)), B('Không nghe gì', () => go(1, IOS ? 'Loa đang bị tắt. Gạt công tắc **Im lặng** ở cạnh trái máy về phía màn hình (máy không có công tắc thì tắt Im lặng trong Trung tâm điều khiển), tắt Bluetooth, tăng âm lượng, rồi thử lại.' : 'Loa đang bị tắt. Tăng âm lượng, tắt Bluetooth rồi thử lại.'))]
       nut.append(B('Phát tiếng bíp', () => beep().then(() => nut.append(...hoi), () => go(1, 'Máy không cho phát âm thanh. Đóng hẳn app rồi mở lại.')), 'chinh'))
@@ -133,6 +149,7 @@ export function open(start) {
       const done = (v) => {
         G().chon(v)
         store(STEP, null)
+        store('pc-nghe-ok', '1')
         box.replaceChildren(E('div', { className: 'dau' }, E('h2', { textContent: 'Xong rồi!' })), P(`App sẽ đọc bằng giọng **${ten(v)}**. Bạn đổi lại được trong Cài đặt của app.`), E('div', { className: 'nut' }, B('Bắt đầu học', close, 'chinh')))
       }
       for (const v of ds) {
@@ -156,7 +173,7 @@ export function open(start) {
     box.scrollTop = 0
   }
   document.body.append(back)
-  go(start || 1)
+  go(start || (TRONG ? 0 : 1))
   box.querySelector('button.chinh')?.focus?.()
 }
 /** Mở lại app khi đang tải giọng dở: làm tiếp */

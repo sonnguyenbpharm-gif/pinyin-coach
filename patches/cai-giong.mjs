@@ -24,15 +24,18 @@ patch('assets/index-Ctw_Wxtz.js', '/*pc-cai-giong*/', [
     'window.__pcGiong={ten:__pcTenGiong,thu:e=>z(`你好`,1,e).then(e=>e||__pcBao(__pcLoiGiong()))};function z(e,t=1,n=`tw`){if(',
     `function __pcDs(){return[...pp(\`cn\`),...pp(\`tw\`)]}
 function __pcMo(e){document.getElementById(\`pc-bao\`)?.remove();return import(\`./cai-giong.js\`).then(t=>e===\`tiep\`?t.resume():t.open(),()=>e||__pcBao(\`Chưa mở được phần hướng dẫn. Kiểm tra mạng rồi bấm lại.\`))}
-function __pcMoi(){if(document.getElementById(\`pc-cg\`))return;__pcBao(\`Máy này chưa đọc được tiếng Trung.\`,!0);let e=document.getElementById(\`pc-bao\`);if(!e)return;clearTimeout(e.__h);e.onclick=null;let t=(t,n,r)=>{let i=document.createElement(\`button\`);i.type=\`button\`,i.textContent=t,i.style.cssText=\`min-height:44px;padding:8px 14px;margin:10px 8px 0 0;border-radius:12px;font-weight:600;\`+r,i.onclick=n,e.append(i)};e.append(document.createElement(\`br\`)),t(\`Cài giọng đọc\`,()=>__pcMo(),\`background:#fff;color:#15803d\`),t(\`Để sau\`,()=>{e.remove();try{sessionStorage.setItem(\`pc-de-sau\`,1)}catch{}},\`background:transparent;color:#fff\`)}
+function __pcMoi(e){if(document.getElementById(\`pc-cg\`))return;let r=e===\`hoi\`;__pcBao(r?\`Bạn có nghe thấy tiếng Trung vừa đọc không?\`:\`Máy này chưa đọc được tiếng Trung.\`,!0);__pcNut(r)}
+function __pcNut(r){let e=document.getElementById(\`pc-bao\`);if(!e)return;clearTimeout(e.__h);e.onclick=null;let t=(t,n,r)=>{let i=document.createElement(\`button\`);i.type=\`button\`,i.textContent=t,i.style.cssText=\`min-height:44px;padding:8px 14px;margin:10px 8px 0 0;border-radius:12px;font-weight:600;\`+r,i.onclick=n,e.append(i)};e.append(document.createElement(\`br\`)),r&&t(\`Có nghe\`,()=>{e.remove();try{localStorage.setItem(\`pc-nghe-ok\`,1)}catch{}},\`background:#fff;color:#15803d\`),t(r?\`Không nghe\`:\`Cài giọng đọc\`,()=>__pcMo(),r?\`background:#334155;color:#fff\`:\`background:#fff;color:#15803d\`),r||t(\`Để sau\`,()=>{e.remove();try{sessionStorage.setItem(\`pc-de-sau\`,1)}catch{}},\`background:transparent;color:#fff\`)}
 window.__pcGiong={std:null,ten:__pcTenGiong,thu:e=>z(\`你好\`,1,e),ds:__pcDs,mo:e=>{e&&(__pcGiong.std=e);return __pcMo()},noi:e=>z(\`你好\`,1,__pcGiong.std??\`tw\`,e),chon:e=>{try{let t=JSON.parse(localStorage.getItem(\`pc-giong\`)||\`{}\`);for(let n of __pcGiong.std?[__pcGiong.std]:[\`tw\`,\`cn\`])t[n]=e.voiceURI;localStorage.setItem(\`pc-giong\`,JSON.stringify(t))}catch{}}};
 setTimeout(()=>{if(!document.querySelector(\`nav a\`))return;try{if(localStorage.getItem(\`pc-cai-giong\`)===\`2\`)return __pcMo(\`tiep\`);if(sessionStorage.getItem(\`pc-de-sau\`))return}catch{}(!(\`speechSynthesis\`in window)||speechSynthesis.getVoices().length&&!mp())&&__pcMoi()},4e3);
-function z(e,t=1,n=\`tw\`,r){r||(__pcGiong.std=n),__pcGiong.chan=!1;return __pcDoc(e,t,n,r).then(e=>(e||r||__pcGiong.chan||__pcMoi(),e))}
+function __pcHoi(){try{if(!(/iPhone|iPad|iPod/.test(navigator.userAgent)||/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1)||__pcGiong.daHoi||localStorage.getItem(\`pc-nghe-ok\`))return;__pcGiong.daHoi=!0,__pcMoi(\`hoi\`)}catch{}}
+function z(e,t=1,n=\`tw\`,r){r||(__pcGiong.std=n),__pcGiong.chan=__pcGiong.het=!1;return __pcDoc(e,t,n,r).then(e=>(r||__pcGiong.chan||(e?__pcGiong.het&&__pcHoi():__pcMoi()),e))}
 function __pcDoc(e,t=1,n=\`tw\`,__v){if(`,
   ],
   ['r=window.speechSynthesis,i=mp(n);if(', 'r=window.speechSynthesis,i=__v??mp(n),__t=Date.now();if('],
+  // iPhone có khi báo đã đọc xong mà loa im: hỏi người học một lần, trả lời "Có nghe" thì không hỏi nữa
   // đọc xong quá nhanh so với số chữ nghĩa là máy bỏ qua, không hề phát tiếng
-  ['o.onend=()=>i(!0)', 'o.onend=()=>i(Date.now()-__t>=50*e.length)'],
+  ['o.onend=()=>i(!0)', 'o.onend=()=>{n||(__pcGiong.het=!0);i(Date.now()-__t>=50*e.length)}'],
   // trình duyệt chặn vì người dùng chưa chạm màn hình thì không phải máy thiếu giọng
   ['o.onerror=e=>i(', 'o.onerror=e=>(e.error===`not-allowed`&&(__pcGiong.chan=!0),0)||i('],
   ['function __pcBao(e){setTimeout(()=>{if(document.body.innerText.includes(e))return;', 'function __pcBao(e,n){let __f=()=>{if(!n&&document.body.innerText.includes(e))return;'],

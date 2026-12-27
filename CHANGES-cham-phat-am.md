@@ -62,3 +62,9 @@ node patches/cham-ro.mjs && node patches/giong-may.mjs     # đúng thứ tự n
 - Cài đặt có thêm nút "Không nghe thấy?" cho trường hợp máy báo đã đọc mà thật ra im, app không tự nhận ra được.
 - Trang web không được phép tự tải giọng của Apple hay tự mở Cài đặt của iPhone.
 - Vá bằng `patches/cai-giong.mjs`, chạy sau `giong-may.mjs`.
+
+## Hỏi "có nghe thấy không" và nhận ra app mở trong Messenger, 27/12/2026
+
+- iPhone có khi báo đã đọc xong mà loa im, app không tự biết được. Trên iPhone, sau lần Nghe đầu tiên app hỏi "Bạn có nghe thấy tiếng Trung vừa đọc không?". Trả lời "Có nghe" thì không hỏi nữa; "Không nghe" thì mở hướng dẫn.
+- App mở bên trong Messenger, Facebook, Zalo, Instagram, Line: khung hướng dẫn chỉ cách mở bằng Safari hoặc Chrome trước.
+- Sửa trong `assets/cai-giong.js` và `patches/cai-giong.mjs`.
