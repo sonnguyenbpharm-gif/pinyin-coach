@@ -86,4 +86,4 @@ Khi máy mất kho dữ liệu nhưng còn dấu đồng bộ, `sync.js` từng 
 ## Thêm 5 bài khóa HSK 1 vào video gợi ý (27/12/2026)
 - `video-hoc.js`, `SUGGEST`: bài 1–5 Giáo trình chuẩn HSK 1 của kênh ExcellentChinese (`8rF4nh1-0n0`, `nnWHNgUb5n8`, `z6NEcgeFcJk`, `DbOGc5hs9UU`, `hYhcdK3trjE`). Đã kiểm: cho nhúng, có phụ đề zh-Hans của kênh.
 - App chỉ chứa link; phụ đề do người thêm lấy bằng nút "Lấy phụ đề".
-- `video-doc.js` (`unhead`): tự bỏ dòng tiêu đề kiểu "text 1. 课文 1" khi đọc phụ đề; "课文" trong câu nói thật vẫn giữ. Bài đã tạo từ trước không tự đổi.
+- `video-doc.js` (`unhead`): tự bỏ dòng tiêu đề kiểu "text 1. 课文 1" khi đọc phụ đề; "课文" trong câu nói thật vẫn giữ. Bỏ cả Pinyin in kèm đầu dòng ("Xie Xie 谢谢") khi số âm tiết bằng số chữ. Đã soát phụ đề cả 5 bài. Bài đã tạo từ trước không tự đổi.

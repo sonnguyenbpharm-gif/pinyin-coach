@@ -141,8 +141,10 @@ function readCues(raw) {
 // "课文" trong câu nói thật (我们读课文) phải giữ: chỉ bỏ khi có chữ "text" đứng trước, có số ở đầu dòng, hoặc đứng một mình.
 const unhead = (t) =>
   t
-    .replace(/(?:HSK\s*\d*\s*)?(?:standard\s+course\s+)?\btext\s*\d*\s*[.:：]?\s*课文\s*\d*\s*[.:：]?/gi, ' ')
-    .replace(/^\s*课文\s*(?:\d+\s*[.:：]?|$)/, ' ')
+    .replace(/(?:HSK\s*\d*\s*)?(?:standard\s+course\s+)?\btext\s*\d*[\s.,，、:：]*课文\s*\d*[\s.,，、；;:：]*/gi, ' ')
+    .replace(/^\s*课文\s*(?:\d+[\s.,，、；;:：]*|$)/, ' ')
+    // Pinyin không dấu in kèm ở đầu dòng ("Xie Xie 谢谢"): chỉ bỏ khi số âm tiết đúng bằng số chữ theo sau
+    .replace(/^\s*((?:[A-Z][A-Za-z]{0,5}\s+){2,})(?=([\u3400-\u9fff]+))/, (x, py, zh) => (py.trim().split(/\s+/).length === zh.length ? '' : x))
     .trim()
 
 function zhCues(raw) {

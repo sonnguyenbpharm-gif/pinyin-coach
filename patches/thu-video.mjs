@@ -105,5 +105,9 @@ for (const bad of [null, '', '{', '{}', JSON.stringify({ id: '<img src=x>', zh: 
   const x = parseTranscript('0:00\nHSK1 standard course text 课文\n0:08\nlesson 3, page 14\n0:15\ntext 1. 课文 1\n0:20\n你好！\n0:30\ntext 2 课文2 你是老师吗？\n0:40\n我是学生。\n0:45\n课文 3\n0:50\n我们读课文。\n0:55\n课文很难。\n1:00\n老师好。 text 3. 课文 3 你是中国人吗？')
   assert.deepEqual(x.map((l) => l.hz), ['你好！', '你是老师吗？', '我是学生。', '我们读课文。', '课文很难。', '老师好。', '你是中国人吗？'])
   assert.equal(x[2].e, 45)
+  const hz = (t) => parseTranscript(t).map((l) => l.hz)
+  assert.deepEqual(hz('0:01\ntext 1，课文 1\n0:05\ntext 3 ， 课文 3\n0:09\ntext 1，课文 1；在学校，in the school\n0:20\n老师好！'), ['在学校，', '老师好！'])
+  assert.deepEqual(hz('0:01\nNI HAO 你好！\n0:05\nBu Xie 不谢 谢谢！'), ['你好！', '不谢', '谢谢！'])
+  assert.deepEqual(hz('0:01\nVIP 你好！\n0:05\nLi Ming 是学生。'), ['VIP 你好！', 'Li Ming 是学生。'])
 }
 console.log('Bài thử video: đạt hết')
