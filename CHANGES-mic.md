@@ -68,7 +68,7 @@ node patches/mic-nhanh.mjs     # sau tất cả bản vá khác của index-Ctw_
 - Không còn hiện chữ Hán khi không đổi được sang Pinyin.
 - Đã thử trên bản thử, khổ iPhone, bộ nhận giọng, micro và AI giả lập. Chưa thử giọng thật, Safari iPhone thật, độ chính xác so với Google Dịch. Các mốc 1,4 giây, 7 giây và 0,55 là giá trị ban đầu.
 
-## Một biểu tượng micro, chọn Tiếng Trung hoặc Tiếng Việt; Pinyin đúng hơn, 27/12/2026 (chưa đưa lên)
+## Một biểu tượng micro, chọn Tiếng Trung hoặc Tiếng Việt; Pinyin đúng hơn, 27/12/2026 (đã đưa lên: 5903e32)
 ```
 node patches/mic-hai-tieng.mjs     # sau patches/mic-nhanh.mjs; không chạy lại mic-nhanh.mjs sau tệp này
 ```

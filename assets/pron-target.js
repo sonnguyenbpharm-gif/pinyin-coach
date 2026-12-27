@@ -172,23 +172,29 @@ function sylPhones(ini, fin, tone) {
 // ---- đọc Pinyin
 const MARKS = { '\u0304': 1, '\u0301': 2, '\u030c': 3, '\u0300': 4 }
 const validBase = (b) => (b.endsWith('r') && b.length > 1 && b !== 'er' && parsePinyin(b.slice(0, -1)) !== null) || parsePinyin(b) !== null
-function splitLetters(s) {
-  const memo = new Map([[s.length, []]])
+// Từ viết liền: chọn cách tách hợp quy tắc nhất. Mỗi tiếng có tối đa một dấu thanh; tiếng sau bắt đầu bằng
+// a, e, o phải có dấu ' nên tránh tách kiểu đó (jī-ròu, không phải jīr-òu; kě-néng, không phải kěn-éng).
+function splitLetters(s, marks = {}) {
+  const memo = new Map([[s.length, { cost: 0, list: [] }]])
   const go = (i) => {
     if (memo.has(i)) return memo.get(i)
-    let res = null
-    for (let j = Math.min(s.length, i + 7); j > i && !res; j--) {
+    let best = null
+    for (let j = Math.min(s.length, i + 7); j > i; j--) {
       const b = s.slice(i, j)
-      const rest = validBase(b) && go(j)
-      if (rest) res = [b, ...rest]
+      let n = 0
+      for (let q = i; q < j; q++) if (marks[q]) n++
+      const rest = n < 2 && validBase(b) && go(j)
+      if (!rest) continue
+      const cost = rest.cost + (i > 0 && /^[aeo]/.test(b) ? 2 : 0) + (b !== 'er' && b.endsWith('r') ? 1 : 0)
+      if (!best || cost < best.cost) best = { cost, list: [b, ...rest.list] }
     }
-    memo.set(i, res)
-    return res
+    memo.set(i, best)
+    return best
   }
-  return go(0)
+  return go(0)?.list || null
 }
 function mk(b, t) {
-  if (b.endsWith('r') && b !== 'er' && parsePinyin(b) === null && parsePinyin(b.slice(0, -1)) !== null) return { base: b.slice(0, -1), tone: t, erhua: true }
+  if (b.endsWith('r') && b !== 'er' && parsePinyin(b.slice(0, -1)) !== null) return { base: b.slice(0, -1), tone: t, erhua: true }
   if (parsePinyin(b) === null) throw new Error('Pinyin không đọc được: ' + b)
   return { base: b, tone: t, erhua: false }
 }
@@ -207,7 +213,7 @@ function parseSyllables(word) {
       out[out.length - 1].erhua = true
       continue
     }
-    const sy = d !== null && validBase(letters) ? [letters] : splitLetters(letters)
+    const sy = d !== null && validBase(letters) ? [letters] : splitLetters(letters, d === null ? marks : {})
     if (!sy) throw new Error('Pinyin không đọc được: ' + chunk)
     let pos = 0
     sy.forEach((b, k) => {
@@ -287,6 +293,8 @@ export function buildTarget(py, hz = '') {
         continue
       }
       const phones = sylPhones(...parsePinyin(s.base), s.tone)
+      // 这/那/哪 người bản xứ hay đọc zhèi/nèi/něi
+      if (['这zhe', '那na', '哪na'].includes(s.ch + s.base)) alt(phones[phones.length - 1], 'eɪ', -0.5)
       const syl = { text: s.shown, stress: null, tone: s.tone, tone_lexical: s.lex, tone_alts: [...new Set(s.alts)].filter((t) => t !== s.tone).sort(), phones }
       out[s.w].syllables.push(syl)
       if (prev) {
@@ -296,7 +304,7 @@ export function buildTarget(py, hz = '') {
           else if ('kx'.includes(phones[0].ipa[0])) alt(last, 'ŋ', -1)
         }
       }
-      const it = { base: s.base, tone: s.tone, lex: s.lex, alts: syl.tone_alts, hz: s.ch, word: aligned ? out[s.w].text : '' }
+      const it = { w: s.w, base: s.base, tone: s.tone, lex: s.lex, alts: syl.tone_alts, hz: s.ch, word: aligned ? out[s.w].text : '' }
       info.push(it)
       prev = { w: s.w, syl, info: it }
     }
@@ -309,4 +317,32 @@ export function buildTarget(py, hz = '') {
     pos = j + w.text.length
   })
   return { target: { format: 'pronunciada-target', version: 1, lang: 'zh', text, warnings: [], words: out }, syl: info }
+}
+
+// ---- âm hay nhầm: thay từng tiếng bằng âm dễ lẫn rồi so xem bản thu giống bên nào hơn
+const RIVAL_INI = { zh: ['z', 'j'], z: ['zh'], ch: ['c', 'q'], c: ['ch'], sh: ['s', 'x'], s: ['sh'], x: ['sh'], q: ['ch', 'j'], j: ['zh', 'q'], p: ['b'], b: ['p'], t: ['d'], d: ['t'], k: ['g'], g: ['k'], r: ['l'], l: ['n', 'r'], n: ['l'] }
+const RIVAL_FIN = { ü: ['u', 'i'], üe: ['uei'], üan: ['ian'], u: ['ü'], e: ['a', 'ei'], an: ['ang'], ang: ['an'], en: ['eng'], eng: ['en'], in: ['ing'], ing: ['in'], ian: ['iang'], iang: ['ian'], uan: ['uang'], uang: ['uan'], '-ir': ['i'] }
+const SPELL = { uei: 'ui', '-ir': 'i', '-i': 'i' }
+/** Trả các bản mẫu thay thế; mỗi bản: { target, marks: [null | {kind: 'ini'|'fin', want, said}] } theo thứ tự âm tiết */
+export function rivalTargets(target, syl) {
+  const cand = syl.map((y) => {
+    const p = parsePinyin(y.base)
+    if (!p) return [] // tiếng có đuôi -r: không so
+    const [ini, fin] = p
+    return [
+      ...(RIVAL_INI[ini] || []).map((x) => [x, fin, { kind: 'ini', want: ini, said: x }]),
+      ...(RIVAL_FIN[fin] || []).map((x) => [ini, x, { kind: 'fin', want: SPELL[fin] || fin, said: SPELL[x] || x }]),
+    ]
+  })
+  const n = Math.max(0, ...cand.map((c) => c.length))
+  return Array.from({ length: n }, (_, q) => {
+    const t = structuredClone(target)
+    let k = 0
+    for (const w of t.words)
+      for (const y of w.syllables) {
+        const c = cand[k++]?.[q]
+        if (c) y.phones = sylPhones(c[0], c[1], y.tone)
+      }
+    return { target: t, marks: cand.map((c) => c[q]?.[2] || null) }
+  })
 }
