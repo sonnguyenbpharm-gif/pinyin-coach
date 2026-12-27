@@ -3,6 +3,14 @@
 // Không đồng bộ bản ghi âm (store "recordings").
 import { merge } from './assets/hop-nhat.js'
 
+// nút "Lấy phụ đề" trên YouTube mở app kèm phụ đề sau dấu #: cất ngay và dọn địa chỉ, để đăng nhập hay tải lại không làm mất
+if (location.hash.startsWith('#/listen?phu-de=')) {
+  try {
+    sessionStorage.setItem('pc-phu-de', decodeURIComponent(location.hash.slice(16)))
+  } catch {}
+  history.replaceState(null, '', '#/listen')
+}
+
 const DB_NAME = 'pinyin-coach'
 const STORES = ['library', 'cards', 'attempts', 'listening', 'study', 'kv']
 const AUTO_INC = new Set(['attempts', 'listening']) // khóa tự tăng: đổi sang khóa toàn cục deviceId:id

@@ -423,3 +423,245 @@ export function makeReader(dict, text, std = 'cn') {
     return list
   }
 }
+
+// Nút "Lấy phụ đề" đặt trên thanh dấu trang. Chạy ngay trên trang YouTube người học đang mở: mở đúng trang video đó
+// bằng giao diện tiếng Trung rồi tiếng Việt, đọc bảng "Bản chép lời" đang hiện, rồi chuyển sang app.
+// Không gọi API, không đọc cookie, không gửi gì cho máy chủ: chữ nằm sau dấu # của địa chỉ nên chỉ trình duyệt này thấy.
+async function grab(app) {
+  const id = (location.href.match(/(?:[?&]v=|\/shorts\/|\/live\/)([\w-]{11})/) || [])[1]
+  if (!/(^|\.)youtube\.com$/.test(location.hostname) || !id) return alert('Mở một video trên YouTube trước, rồi bấm “Lấy phụ đề”.')
+  if (document.getElementById('pc-lay')) return
+  const box = document.createElement('div')
+  box.id = 'pc-lay'
+  box.style.cssText = 'position:fixed;top:72px;left:50%;transform:translateX(-50%);z-index:99999;background:#0f172a;color:#fff;padding:14px 20px;border-radius:12px;font:600 15px system-ui'
+  const say = (t) => (box.textContent = t)
+  document.body.append(box)
+  document.querySelector('video')?.pause()
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+  const read = async (hl) => {
+    const f = document.createElement('iframe')
+    f.allow = "autoplay 'none'"
+    f.style.cssText = 'position:fixed;left:0;top:0;width:1200px;height:800px;opacity:.01;pointer-events:none;z-index:-1'
+    f.src = `/watch?v=${id}&hl=${hl}&persist_hl=0`
+    document.body.append(f)
+    let seen = 0
+    let ready = 0
+    let clicked = -99
+    let out = ''
+    for (let i = 0; i < 60; i++) {
+      await wait(300)
+      const d = f.contentDocument
+      if (!d) continue
+      d.querySelector('video')?.pause()
+      const seg = [...d.querySelectorAll('ytd-transcript-segment-renderer,transcript-segment-view-model')]
+      if (seg.length && seg.length === seen) {
+        out = seg.map((x) => x.innerText).join('\n')
+        break
+      }
+      seen = seg.length
+      const b = d.querySelector('ytd-video-description-transcript-section-renderer button')
+      if (b && !seen && i - clicked > 12) {
+        b.click()
+        clicked = i
+      }
+      // trang đã hiện xong phần mô tả mà không có nút bản chép lời: video không có phụ đề
+      if (!b && d.querySelector('ytd-watch-metadata #description') && ++ready > 20) break
+    }
+    f.remove()
+    return out
+  }
+  // Nghe lướt video ở tốc độ 2x để biết giọng nói bắt đầu và nghỉ ở đâu.
+  // Chỉ ghi độ to nhỏ (50 số mỗi giây), không ghi âm; không nghe được thì trả '' và app dùng mốc ước chừng.
+  const listen = async () => {
+    const v = document.querySelector('#movie_player video') || document.querySelector('video')
+    if (!v?.captureStream) return ''
+    const old = { muted: v.muted, rate: v.playbackRate, t: 0 }
+    const ad = () => !!document.querySelector('.ad-showing')
+    const ctx = new AudioContext()
+    const node = ctx.createScriptProcessor(512, 1, 1)
+    const [hp, lp, mute] = [ctx.createBiquadFilter(), ctx.createBiquadFilter(), ctx.createGain()]
+    hp.type = 'highpass'
+    hp.frequency.value = 250
+    lp.type = 'lowpass'
+    lp.frequency.value = 3800
+    mute.gain.value = 0
+    hp.connect(lp).connect(node).connect(mute).connect(ctx.destination)
+    let on = () => {}
+    node.onaudioprocess = (e) => on(e.inputBuffer.getChannelData(0))
+    let src = null
+    let track = null
+    // YouTube thay đường tiếng sau quảng cáo: luôn bám đường mới nhất
+    const stream = v.captureStream()
+    const hook = () => {
+      const t = stream.getAudioTracks().filter((x) => x.readyState === 'live').pop()
+      if (!t || t === track) return
+      src?.disconnect()
+      track = t
+      src = ctx.createMediaStreamSource(new MediaStream([t]))
+      src.connect(hp)
+    }
+    stream.addEventListener('addtrack', hook)
+    const seek = (t) =>
+      new Promise((r) => {
+        v.addEventListener('seeked', r, { once: true })
+        setTimeout(r, 4000)
+        v.currentTime = t
+      })
+    let skip = false
+    const btn = document.createElement('button')
+    btn.textContent = 'Bỏ qua'
+    btn.style.cssText = 'margin-left:12px;background:#334155;color:#fff;border:0;border-radius:8px;padding:6px 12px;font:inherit;cursor:pointer'
+    btn.onclick = () => (skip = true)
+    const tell = (t) => {
+      say(t)
+      box.append(btn)
+    }
+    try {
+      tell('Đang canh giờ theo giọng nói…')
+      v.muted = true
+      await v.play()
+      // đang quảng cáo thì chờ hết, không tua: lúc này giờ và độ dài là của quảng cáo
+      for (let calm = 0; calm < 3; ) {
+        if (skip) return ''
+        if (ad()) tell('Chờ hết quảng cáo rồi canh giờ…')
+        calm = ad() || !(v.duration > 5) ? 0 : calm + 1
+        await wait(300)
+      }
+      if (v.duration >= 1800) return ''
+      tell('Đang canh giờ theo giọng nói…')
+      old.t = v.currentTime
+      await seek(0)
+      v.playbackRate = 2
+      await v.play()
+      hook()
+      await Promise.race([ctx.resume(), wait(1500)])
+      if (ctx.state !== 'running') return ''
+      const f = []
+      on = (d) => {
+        if (v.paused || v.seeking || ad()) return
+        let q = 0
+        for (const x of d) q += x * x
+        f.push([v.currentTime, Math.sqrt(q / d.length)])
+      }
+      let still = 0
+      let last = -1
+      // dừng ngay trước khi hết để YouTube không tự sang video khác
+      while (ad() || v.currentTime < v.duration - 0.5) {
+        if (skip) return ''
+        hook()
+        if (!ad()) {
+          if (v.playbackRate !== 2) v.playbackRate = 2
+          if (v.paused) v.play().catch(() => {})
+          tell(`Đang canh giờ theo giọng nói… ${Math.round((v.currentTime / v.duration) * 100)}%`)
+        }
+        still = v.currentTime === last ? still + 1 : 0
+        if (still > 100) return ''
+        last = v.currentTime
+        await wait(300)
+      }
+      on = () => {}
+      v.pause()
+      // Nhãn giờ khi phát lướt bị trễ, khác theo máy và trôi dần theo video. Đo lại ở 5 chỗ: tua vào giữa chỗ đang có tiếng
+      // (mẫu tiếng đầu tiên đúng ngay điểm vừa tua), đếm mẫu để có giờ thật, rồi trượt đoạn đó dọc bản nghe lướt.
+      const loud = []
+      for (let i = 0; i + 200 < f.length; i += 20) if (f.slice(i, i + 12).every((x) => x[1] > 0.05)) loud.push(f[i + 4][0])
+      if (loud.length < 5) return ''
+      const db = (x) => Math.max(-60, 20 * Math.log10(x + 1e-9))
+      const grid = []
+      for (const [t, x] of f) grid[Math.round(t * 100)] = db(x)
+      for (let i = 1; i < grid.length; i++) grid[i] ??= grid[i - 1] ?? -60
+      const lags = []
+      for (const k of [0.02, 0.25, 0.5, 0.75, 0.98]) {
+        if (skip) return ''
+        tell('Sắp xong: đang chỉnh độ trễ…')
+        const t0 = loud[Math.floor(loud.length * k)]
+        await wait(250)
+        await seek(t0)
+        let n = 0
+        let first = -1
+        const got = []
+        on = (d) => {
+          if (first < 0) {
+            const i = d.findIndex((x) => Math.abs(x) > 0.004)
+            if (i >= 0) first = n + i
+          }
+          let q = 0
+          for (const x of d) q += x * x
+          if (first >= 0) got.push([t0 + ((n - first + d.length / 2) / ctx.sampleRate) * 2, db(Math.sqrt(q / d.length))])
+          n += d.length
+        }
+        await wait(150)
+        hook()
+        await v.play()
+        await wait(1800)
+        v.pause()
+        on = () => {}
+        if (got.length < 80) continue
+        let best = [1e9, 0]
+        for (let d = -80; d <= 80; d++) {
+          let sum = 0
+          for (const [t, x] of got) sum += Math.abs((grid[Math.round(t * 100) + d] ?? -60) - x)
+          if (sum < best[0]) best = [sum, d / 100]
+        }
+        if (best[0] / got.length < 8) lags.push([t0, best[1]])
+      }
+      // đường thẳng qua các lần đo, bỏ lần đo trật
+      const mid = (a) => a.sort((x, y) => x - y)[a.length >> 1]
+      if (lags.length < 3) return ''
+      const slope = mid(lags.flatMap(([t, d], i) => lags.slice(i + 1).map(([u, e]) => (e - d) / (u - t || 1))))
+      const base = mid(lags.map(([t, d]) => d - slope * t))
+      if (Math.abs(slope) > 0.005 || lags.filter(([t, d]) => Math.abs(d - base - slope * t) < 0.08).length < 3) return ''
+      const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+      const out = new Array(Math.ceil(v.duration / 0.02)).fill(null)
+      for (const [t, x] of f) {
+        const i = Math.round((t - base - slope * t) / 0.02)
+        if (i >= 0 && i < out.length) out[i] = Math.max(out[i] ?? 0, x)
+      }
+      // lỗ hổng ngắn giữa hai lần đo thì lấy số ngay trước
+      for (let i = 1, gap = 0; i < out.length; i++) {
+        gap = out[i] === null ? gap + 1 : 0
+        if (gap && gap < 5) out[i] = out[i - 1]
+      }
+      return out.map((x) => (x === null ? '.' : abc[Math.max(0, Math.min(63, Math.round(20 * Math.log10(x + 1e-9)) + 63))])).join('')
+    } catch {
+      return ''
+    } finally {
+      on = () => {}
+      v.pause()
+      v.muted = old.muted
+      v.playbackRate = old.rate
+      v.currentTime = old.t
+      ctx.close()
+    }
+  }
+  try {
+    say('Đang lấy phụ đề tiếng Trung…')
+    const zh = await read('zh-CN')
+    if (!/[㐀-鿿]{2}/.test(zh.replace(/\d+\s*(分钟|秒钟|小时)/g, ''))) {
+      box.remove()
+      return alert('Không lấy được phụ đề tiếng Trung. Có thể video này không có; hãy chọn video khác hoặc bấm lại một lần.')
+    }
+    say('Đang lấy phụ đề tiếng Việt…')
+    const vi = await read('vi')
+    const tieng = await listen()
+    say('Xong. Đang mở Pinyin Coach…')
+    location.href = app + '#/listen?phu-de=' + encodeURIComponent(JSON.stringify({ id, zh, vi, tieng }))
+    setTimeout(() => box.remove(), 4000)
+  } catch (e) {
+    box.remove()
+    alert('Chưa lấy được phụ đề: ' + e.message)
+  }
+}
+export const grabLink = (app) => 'javascript:' + encodeURIComponent(`(${grab})(${JSON.stringify(app)})`)
+
+// gói chữ nút trên gửi sang; dữ liệu lạ hoặc hỏng thì bỏ
+export function readGrab(raw) {
+  try {
+    const { id, zh, vi, tieng } = JSON.parse(raw)
+    if (!/^[\w-]{11}$/.test(id) || typeof zh !== 'string' || zh.length > 4e5 || !parseTranscript(zh).length) return null
+    const ok = typeof vi === 'string' && vi.length < 4e5 && viCues(vi).length > 0
+    return { id, zh, vi: ok ? vi : '', ...(typeof tieng === 'string' && /^[\w.-]{200,200000}$/.test(tieng) && { tieng }) }
+  } catch {
+    return null
+  }
+}

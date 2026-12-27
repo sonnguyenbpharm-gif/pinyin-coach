@@ -1,6 +1,6 @@
 // Bài thử phần đọc phụ đề và so bài viết (node patches/thu-video.mjs)
 import assert from 'node:assert/strict'
-import { youtubeId, parseTranscript, matchVi, viCues, splitSentences, readNumbers, lineAt, checkDictation } from '../assets/video-doc.js'
+import { grabLink, readGrab, youtubeId, parseTranscript, matchVi, viCues, splitSentences, readNumbers, lineAt, checkDictation } from '../assets/video-doc.js'
 const id = 'aqz-KE-bpKQ'
 for (const u of [id, `https://youtu.be/${id}?t=3`, `https://www.youtube.com/watch?v=${id}`, `https://m.youtube.com/watch?app=desktop&v=${id}&t=4s`, `https://youtube.com/shorts/${id}`]) assert.equal(youtubeId(u), id, u)
 assert.equal(youtubeId('https://example.com/abc'), null)
@@ -69,4 +69,27 @@ assert.deepEqual(parseTranscript('0:04\n4 giây\n5分钟后我们走\n0:09\n5分
 assert.deepEqual(parseTranscript('0:04\n我早上\n7:30我起床\n0:12\n再见').map((x) => x.s), parseTranscript('0:04\n我早上 7:30我起床\n0:12\n再见').map((x) => x.s))
 assert.deepEqual(parseTranscript('1\n00:00:01,000 --> 00:00:02,000\n你好\n2\n00:00:03,000 --> 00:00:04,000\n再见').map((x) => [x.s, x.hz]), [[1, '你好'], [3, '再见']])
 assert.deepEqual(parseTranscript('WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n你好<00:00:01.500><c>啊</c>\n\n00:00:02.000 --> 00:00:04.000\n你好啊\n我<00:00:02.500><c>在家</c>\n').map((x) => x.hz), ['你好啊', '我在家'])
+// nút "Lấy phụ đề": mã phải chạy được khi tách riêng, gói lạ thì bỏ
+const code = decodeURIComponent(grabLink('https://a.b/c/').slice('javascript:'.length))
+new Function(code)
+assert.ok(code.endsWith('("https://a.b/c/")') && !/\b(parseTranscript|viCues|CJK)\b/.test(code))
+const zh0 = '0:01\n1秒钟\n玛丽今年十八岁。\n0:09\n9秒钟\n她是学生。'
+assert.deepEqual(readGrab(JSON.stringify({ id, zh: zh0, vi: '0:01\n1 giây\nNăm nay Mary 18 tuổi.' })), { id, zh: zh0, vi: '0:01\n1 giây\nNăm nay Mary 18 tuổi.' })
+assert.equal(readGrab(JSON.stringify({ id, zh: zh0, vi: '0:01\nMary is a student.' })).vi, '')
+// gói có đường tiếng: mốc câu phải theo chỗ giọng nói bắt đầu
+{
+  const { align, readSound } = await import('../assets/canh-gio.js')
+  const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+  const talk = [[1.9, 4.4], [6.2, 8.3], [9.7, 12.6]]
+  const line = Array.from({ length: 700 }, (_, i) => abc[talk.some(([a, b]) => i * 0.02 >= a && i * 0.02 < b) ? 50 : 3]).join('')
+  const zh = '0:01\n我今天觉得很高兴。 他是大学生。\n0:09\n我们一起去公园玩儿吧。'
+  assert.equal(readGrab(JSON.stringify({ id, zh, vi: '', tieng: line })).tieng, line)
+  assert.equal(readGrab(JSON.stringify({ id, zh, vi: '', tieng: '<x>' })).tieng, undefined)
+  const got = align(parseTranscript(zh), readSound(line))
+  got.forEach((x, i) => assert.ok(Math.abs(x.s - talk[i][0]) < 0.2 && x.e > talk[i][1] && x.sure, JSON.stringify(got)))
+  // nhạc to che giọng: không được nhận là chắc
+  const loud = align(parseTranscript(zh), readSound(line.replaceAll('D', 'p')))
+  assert.ok(!loud || loud.every((x) => !x.sure))
+}
+for (const bad of [null, '', '{', '{}', JSON.stringify({ id: '<img src=x>', zh: zh0 }), JSON.stringify({ id, zh: '0:01\nhello' })]) assert.equal(readGrab(bad), null)
 console.log('Bài thử video: đạt hết')

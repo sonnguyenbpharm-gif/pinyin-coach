@@ -71,3 +71,14 @@ Khi máy mất kho dữ liệu nhưng còn dấu đồng bộ, `sync.js` từng 
 - "Canh giờ từng câu": video chạy thẳng, nghe câu mới thì chạm; chỉ nhận khi video đang phát, trừ 0,25 giây phản xạ.
 - Trước khi chia sẻ, báo số câu mốc giờ ước chừng và số câu do máy dịch. Trường `moi`, `nguoi` chỉ nằm trên máy người thêm.
 - Tách từ: 一起来 = 一起 + 来. Tên bài tự lấy bỏ phần sau dấu "|".
+
+## Nút "Lấy phụ đề" (27/12/2026)
+- Người học kéo nút lên thanh dấu trang một lần (máy tính). Trên trang YouTube, bấm nút: đọc bảng "Bản chép lời" tiếng Trung rồi tiếng Việt đang hiện trên trang, mở app với phụ đề điền sẵn (`grabLink`, `readGrab` trong video-doc.js).
+- Không gọi API, không đọc cookie, không vượt mã xác thực của YouTube. Phụ đề đi sau dấu # của địa chỉ nên không gửi lên máy chủ; sync.js cất vào sessionStorage `pc-phu-de` và dọn địa chỉ ngay.
+- Phụ thuộc giao diện trang YouTube: nếu YouTube đổi, sửa bộ chọn trong `grab`; người học phải kéo lại nút vì mã nằm trong dấu trang.
+- Dán tay vẫn còn, nằm trong phần thu gọn.
+
+## Tự canh giờ theo giọng nói (27/12/2026)
+- Nút "Lấy phụ đề" phát lướt video ở 2x, tắt tiếng, và ghi độ to nhỏ của tiếng (50 số mỗi giây). Không ghi âm, không gửi đi đâu ngoài app. Có nút "Bỏ qua".
+- Nhãn giờ khi bắt tiếng bị trễ, khác nhau theo máy: nút tự đo bằng cách tua vào 5 chỗ đang có tiếng, lấy số giữa. Đo không đều thì bỏ, app dùng mốc ước chừng như cũ.
+- `assets/canh-gio.js`: tìm quãng nói, quãng nghỉ rồi ghép với từng câu (quy hoạch động). Câu tiếng không rõ, hoặc nhạc nền to, vẫn ghi "mốc giờ ước chừng".

@@ -17,7 +17,8 @@ import PronCheck from './pron-check.js'
 import { showBackBar } from './flashcard.js'
 import { mergeDone } from './hop-nhat.js'
 import { gloss, cleanVi } from './nghia-tu.js'
-import { youtubeId, parseTranscript, viCues, matchVi, lineAt, checkDictation, makeReader, dictFor } from './video-doc.js'
+import { youtubeId, parseTranscript, viCues, matchVi, lineAt, checkDictation, makeReader, dictFor, grabLink, readGrab } from './video-doc.js'
+import { align, readSound } from './canh-gio.js'
 
 const React = interop(reactMod(), 1)
 const J = jsxRuntime()
@@ -559,12 +560,52 @@ function VideoCheck({ id, onResult }) {
   return h('div', { className: 'pcv-set' }, h('div', { className: 'pcv-video', ref: box, style: state.bad ? { display: 'none' } : { width: '100%', maxWidth: 300, margin: 0 } }), h('span', { className: state.bad ? 'pcv-err' : 'pcv-sub', role: 'status' }, state.bad || (state.ok ? 'Bấm phát thử để chắc video chạy được trong app.' : 'Đang kiểm tra video…')))
 }
 
+// Cài và dùng nút "Lấy phụ đề" trên thanh dấu trang (chỉ trình duyệt máy tính)
+const GRABBED = 'pc-nut-phu-de'
+function GrabHelp({ id }) {
+  const [again, setAgain] = useState(false)
+  const [tip, setTip] = useState(false)
+  const has = localStorage.getItem(GRABBED) && !again
+  const link = useRef(null)
+  useEffect(() => {
+    // React không cho đặt địa chỉ javascript: nên gắn thẳng vào thẻ
+    link.current?.setAttribute('href', grabLink(new URL('./', location.href).href))
+  }, [has])
+  if (!matchMedia('(pointer:fine)').matches) return h('div', { className: 'pcv-sub' }, 'Lấy phụ đề tự động cần làm trên máy tính. Bài tạo xong sẽ tự có trên điện thoại.')
+  const mac = /Mac/.test(navigator.platform)
+  const open = h('a', { href: id ? `https://www.youtube.com/watch?v=${id}` : 'https://www.youtube.com/', target: '_blank', rel: 'noreferrer', className: 'pcv-btn sm' }, id ? 'Mở video trên YouTube' : 'Mở YouTube')
+  if (has)
+    return h(
+      'div',
+      { className: 'pcv-set' },
+      h('div', { className: 'pcv-lab' }, 'Lấy phụ đề tự động'),
+      h('div', { className: 'pcv-sub' }, 'Mở video trên YouTube, bấm “Lấy phụ đề” trên thanh dấu trang. Nút sẽ phát lướt video (tắt tiếng, tốc độ 2x) để canh giờ từng câu theo giọng nói, rồi tự mở lại app với phụ đề điền sẵn.'),
+      h('div', { className: 'pcv-row' }, open, h('button', { type: 'button', className: 'pcv-btn sm line', onClick: () => setAgain(true) }, 'Cài lại nút')),
+    )
+  return h(
+    'div',
+    { className: 'pcv-set' },
+    h('div', { className: 'pcv-lab' }, 'Lấy phụ đề tự động'),
+    h('div', { className: 'pcv-sub' }, `Làm một lần: kéo nút xanh dưới đây lên thanh dấu trang của trình duyệt. Không thấy thanh đó thì bấm ${mac ? '⌘ Shift B' : 'Ctrl Shift B'}.`),
+    h(
+      'div',
+      { className: 'pcv-row' },
+      h('a', { ref: link, className: 'pcv-btn sm main', draggable: true, style: { cursor: 'grab' }, onClick: (e) => (e.preventDefault(), setTip(true)) }, 'Lấy phụ đề'),
+      open,
+    ),
+    h('div', { className: 'pcv-sub', role: tip ? 'alert' : undefined }, tip ? 'Nút này để kéo, không bấm ở đây. Giữ chuột rồi kéo lên thanh dấu trang.' : 'Sau đó mở video trên YouTube và bấm “Lấy phụ đề” trên thanh dấu trang.'),
+  )
+}
+
 function Home() {
   const nav = useNavigate()
   const { settings } = useSettings()
   const [list, setList] = useState(null)
   const [open, setOpen] = useState(false)
   const [f, setF] = useState({ url: '', title: '', text: '', textVi: '', level: 1 })
+  const sound = useRef(null) // { zh, tieng }: đường tiếng đi kèm phụ đề do nút gửi sang
+  const [auto, setAuto] = useState(false) // phụ đề do nút "Lấy phụ đề" gửi sang
+  const [byHand, setByHand] = useState(false)
   const [check, setCheck] = useState(null) // video có phát được trong app không: { id, ok, len } | { id, bad }
   const [err, setErr] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -650,7 +691,7 @@ function Home() {
     if (!id) return setErr('Link YouTube chưa đúng. Ví dụ: https://www.youtube.com/watch?v=…')
     if (check?.id === id && check.bad) return setErr(check.bad)
     if (own === null) return setErr('Ô nghĩa tiếng Việt chưa đúng: không thấy chữ Việt kèm mốc giờ. Dán lại, hoặc để trống để máy dịch.')
-    if (!f.text.trim()) return setErr('Bạn chưa dán phụ đề tiếng Trung.')
+    if (!f.text.trim()) return setErr('Chưa có phụ đề. Bấm “Lấy phụ đề” trên trang YouTube, hoặc dán bằng tay.')
     if (!preview?.length)
       return setErr(CJK.test(f.text) ? 'Phụ đề thiếu mốc giờ (0:04, 0:17…). Trên YouTube, mở bản chép lời có hiện mốc giờ rồi sao chép lại.' : 'Phụ đề này không có chữ Trung. Có thể YouTube đang hiện bản chép lời tiếng Việt hoặc tiếng Anh; hãy chọn video khác hoặc dùng tệp .srt tiếng Trung.')
     if (check?.id === id && check.len && preview[preview.length - 1].s > check.len + 2) return setErr('Phụ đề dài hơn video. Có thể bạn dán nhầm phụ đề của video khác.')
@@ -663,6 +704,10 @@ function Home() {
       let title = f.title.trim().slice(0, 60)
       if (CJK.test(title)) title = (await kit.toVi(kit.simp(title), settings.standard).catch(() => null))?.text?.slice(0, 60) || ''
       if (CJK.test(title)) title = ''
+      // phụ đề còn nguyên như lúc lấy thì đặt mốc theo giọng nói; câu nào tiếng không rõ vẫn ghi là ước chừng
+      const db = sound.current?.zh === f.text ? readSound(sound.current.tieng) : null
+      const heard = db && align(preview, db)
+      const timed = heard ? preview.map((x, i) => ({ ...x, s: heard[i].s, e: Math.max(heard[i].e, heard[i].s + 0.4), about: !heard[i].sure })) : preview
       const lesson = {
         id,
         title: title || 'Bài ' + new Date().toLocaleDateString('vi-VN'),
@@ -672,12 +717,13 @@ function Home() {
         at: Date.now(),
         openedAt: Date.now(),
         offset: 0,
-        lines: preview.map((x, i) => ({ s: +x.s.toFixed(2), e: +x.e.toFixed(2), hz: kit.simp(x.hz), vi: cleanVi(own[i] || ''), ...(own[i] && { nguoi: true }), ...(x.about && { about: true }) })),
+        lines: timed.map((x, i) => ({ s: +x.s.toFixed(2), e: +x.e.toFixed(2), hz: kit.simp(x.hz), vi: cleanVi(own[i] || ''), ...(own[i] && { nguoi: true }), ...(x.about && { about: true }) })),
         done: {},
         last: 0,
       }
       if (new Blob([JSON.stringify(lesson)]).size * 1.6 > MAX_BYTES) return setErr('Phụ đề dài quá. Chọn video ngắn hơn.')
       await putLesson(lesson)
+      sessionStorage.removeItem('pc-phu-de')
       nav('/listen/video/' + id)
     } catch (x) {
       setErr('Chưa lưu được bài: ' + (x.message || x))
@@ -687,10 +733,21 @@ function Home() {
   }
   const show = (v) => {
     setErr(null)
+    setAuto(false)
     if (v) setF({ url: 'https://www.youtube.com/watch?v=' + v.id, title: v.title, text: '', textVi: '', level: v.level })
     setOpen(true)
     setTimeout(() => form.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
   }
+  // vừa từ YouTube sang: sync.js đã cất gói phụ đề (giữ tới khi tạo bài, để đăng nhập hay nhận bản mới không làm mất)
+  useEffect(() => {
+    const got = readGrab(sessionStorage.getItem('pc-phu-de'))
+    if (!got) return sessionStorage.removeItem('pc-phu-de')
+    localStorage.setItem(GRABBED, '1')
+    show()
+    setF({ url: 'https://www.youtube.com/watch?v=' + got.id, title: '', text: got.zh, textVi: got.vi, level: 1 })
+    if (got.tieng) sound.current = { zh: got.zh, tieng: got.tieng }
+    setAuto(true)
+  }, [])
   const mine = new Set(list?.map((x) => x.id))
   const inPool = new Set(pool.lessons.map((x) => x.id))
   const ready = list ? pool.lessons.filter((v) => !mine.has(v.id)) : []
@@ -714,14 +771,27 @@ function Home() {
       h(
         'form',
         { className: 'pcv-card pcv-grid', onSubmit: submit, ref: form, style: { scrollMarginTop: 72, gap: 16 } },
-        h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '-8px -10px -8px 0' } }, h('span', { className: 'pcv-h2' }, 'Thêm video'), h(IconBtn, { d: 'close', label: 'Đóng', onClick: () => (setOpen(false), setErr(null)) })),
-        h('label', { className: 'pcv-set' }, h('span', { className: 'pcv-lab' }, 'Link YouTube'), h('input', { className: 'pcv-in', value: f.url, onChange: set('url'), placeholder: 'https://www.youtube.com/watch?v=…', inputMode: 'url', autoCapitalize: 'none', autoCorrect: 'off' })),
+        h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '-8px -10px -8px 0' } }, h('span', { className: 'pcv-h2' }, 'Thêm video'), h(IconBtn, { d: 'close', label: 'Đóng', onClick: () => (setOpen(false), setErr(null), setAuto(false), sessionStorage.removeItem('pc-phu-de')) })),
+        h('label', { className: 'pcv-set' }, h('span', { className: 'pcv-lab' }, 'Link YouTube'), h('input', { className: 'pcv-in', value: f.url, onChange: (e) => (auto && (setAuto(false), sessionStorage.removeItem('pc-phu-de'), setF((o) => ({ ...o, text: '', textVi: '' }))), set('url')(e)), placeholder: 'https://www.youtube.com/watch?v=…', inputMode: 'url', autoCapitalize: 'none', autoCorrect: 'off' })),
         fid && h(VideoCheck, { key: fid, id: fid, onResult: setCheck }),
+        auto
+          ? h(
+              'div',
+              { className: 'pcv-set', role: 'status' },
+              h('div', { className: 'pcv-lab' }, `Đã lấy ${preview?.length || 0} câu tiếng Trung.`),
+              h('div', { className: 'pcv-sub' }, f.textVi ? `Có sẵn nghĩa tiếng Việt cho ${(own || []).filter(Boolean).length} câu. Câu còn lại máy dịch.` : 'Kênh không có phụ đề Việt. Máy sẽ dịch.'),
+            )
+          : h(GrabHelp, { id: fid }),
+        h(
+          'details',
+          { className: 'pcv-grid', open: byHand, onToggle: (e) => setByHand(e.currentTarget.open) },
+          h('summary', { className: 'pcv-lab', style: { cursor: 'pointer', minHeight: 44, display: 'flex', alignItems: 'center' } }, byHand ? 'Ẩn phần dán tay' : auto ? 'Xem hoặc sửa phụ đề' : 'Dán phụ đề bằng tay'),
+          h('div', { className: 'pcv-grid', style: { gap: 16 } },
         h(
           'div',
           { className: 'pcv-set' },
           h('label', { htmlFor: 'pcv-text', className: 'pcv-lab' }, 'Phụ đề tiếng Trung'),
-          h('div', { className: 'pcv-sub' }, 'Làm trên máy tính. Bấm nút dưới đây: YouTube mở ra bằng tiếng Trung. Bấm “…更多” dưới tên video, rồi “内容转文字”. Bôi đen cả bảng chữ hiện ra, sao chép và dán vào đây.'),
+          h('div', { className: 'pcv-sub' }, fid ? 'Bấm nút dưới đây: YouTube mở ra bằng tiếng Trung. Bấm “…更多” dưới tên video, rồi “内容转文字”. Bôi đen cả bảng chữ hiện ra, sao chép và dán vào đây.' : 'Dán link YouTube ở trên trước.'),
           h('textarea', { id: 'pcv-text', className: 'pcv-in', rows: 4, value: f.text, onChange: set('text'), placeholder: '0:00 …\n0:04 …' }),
           h(
             'div',
@@ -729,16 +799,18 @@ function Home() {
             fid && h('a', { href: `https://www.youtube.com/watch?v=${fid}&hl=zh-CN&persist_hl=0`, target: '_blank', rel: 'noreferrer', className: 'pcv-btn sm' }, 'Mở bản tiếng Trung'),
             h('label', { className: 'pcv-btn sm', style: { cursor: 'pointer', position: 'relative' } }, 'Chọn tệp .srt, .vtt', h('input', { type: 'file', accept: '.srt,.vtt,.txt,text/plain', onChange: pick, 'aria-label': 'Chọn tệp phụ đề', style: { position: 'absolute', inset: 0, opacity: 0, width: '100%' } })),
           ),
-          preview && h('span', { className: 'pcv-sub', role: 'status' }, preview.length ? `Đọc được ${preview.length} câu, dài ${fmt(preview[preview.length - 1].e)}.` : 'Chưa đọc được câu nào.'),
+          preview && !auto && h('span', { className: 'pcv-sub', role: 'status' }, preview.length ? `Đọc được ${preview.length} câu, dài ${fmt(preview[preview.length - 1].e)}.` : 'Chưa đọc được câu nào.'),
         ),
         h(
           'div',
           { className: 'pcv-set' },
           h('label', { htmlFor: 'pcv-text-vi', className: 'pcv-lab' }, 'Nghĩa tiếng Việt của kênh (nếu có)'),
-          h('div', { className: 'pcv-sub' }, 'Nhiều kênh có sẵn phụ đề Việt, đúng hơn máy dịch. Bấm nút dưới, mở “Bản chép lời”, sao chép và dán. Để trống thì máy dịch.'),
+          h('div', { className: 'pcv-sub' }, (fid ? 'Bấm nút dưới, mở “Bản chép lời”, sao chép và dán. ' : '') + 'Để trống thì máy dịch.'),
           h('textarea', { id: 'pcv-text-vi', className: 'pcv-in', rows: 3, value: f.textVi, onChange: set('textVi'), placeholder: '0:00 …\n0:04 …' }),
           fid && h('div', { className: 'pcv-row' }, h('a', { href: `https://www.youtube.com/watch?v=${fid}&hl=vi&persist_hl=0`, target: '_blank', rel: 'noreferrer', className: 'pcv-btn sm' }, 'Mở bản tiếng Việt')),
           f.textVi.trim() && h('span', { className: 'pcv-sub', role: 'status' }, own === null ? 'Đây chưa phải phụ đề tiếng Việt có mốc giờ.' : preview?.length ? `Ghép được nghĩa cho ${own.filter(Boolean).length}/${preview.length} câu. Câu còn lại máy dịch.` : 'Dán phụ đề tiếng Trung trước.'),
+        ),
+          ),
         ),
         h('label', { className: 'pcv-set' }, h('span', { className: 'pcv-lab' }, 'Tên bài'), h('input', { className: 'pcv-in', value: f.title, onChange: set('title'), maxLength: 60, placeholder: 'Để trống thì lấy tên video' })),
         h(Seg, { label: 'Trình độ', options: LEVELS.map((k) => [k, 'HSK ' + k]), value: +f.level, onChange: (k) => setF((o) => ({ ...o, level: k })) }),
