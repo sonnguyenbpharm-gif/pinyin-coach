@@ -54,3 +54,16 @@ node patches/mic-nhay.mjs     # sau patches/mic-thu-lai.mjs
 - Ngưỡng nhận ra tiếng nói hạ từ 0,012 xuống 0,0025, vẫn so với tiếng ồn xung quanh (gấp 3).
 - Bản thu được tăng âm lượng lưu dạng WAV 24 kHz, khoảng 48 KB mỗi giây.
 - Đã thử trên Chromium, mic và máy chủ giả, 7 tình huống (rất nhỏ, nhỏ, vừa, to, phòng ồn, im lặng). Chưa thử trên iPhone thật.
+
+## Mic nhập câu hiện chữ ngay khi nói, 27/12/2026
+```
+node patches/mic-nhanh.mjs     # sau tất cả bản vá khác của index-Ctw_Wxtz.js
+```
+- Chỉ đổi micro cạnh ô nhập ở Luyện câu. Micro thu âm và chấm phát âm giữ nguyên.
+- Cách chính: bộ nhận giọng của trình duyệt (Safari: Apple, Chrome: Google), chữ hiện dần trong ô nhập. Tiếng Trung hiện Pinyin.
+- Chọn Tiếng Việt / Tiếng Trung ngay lúc đang nghe, nhớ cho lần sau (`pc-mic-lang`, mặc định tiếng Việt).
+- Chuyển sang thu âm + AI như cũ khi: trình duyệt không có bộ nhận giọng, báo lỗi, 7 giây không ra chữ, hoặc tự báo độ chắc dưới 0,55. Hỏng hai lần liền thì dùng AI luôn.
+- Nút "Chưa đúng, để AI nghe lại". Bấm với tiếng Trung thì tiếng Trung dùng AI cho tới khi mở lại app.
+- Hỏi đồng ý lại một lần (`pc-mic-ok2`) vì giọng có thể đi qua Apple/Google.
+- Không còn hiện chữ Hán khi không đổi được sang Pinyin.
+- Đã thử trên bản thử, khổ iPhone, bộ nhận giọng, micro và AI giả lập. Chưa thử giọng thật, Safari iPhone thật, độ chính xác so với Google Dịch. Các mốc 1,4 giây, 7 giây và 0,55 là giá trị ban đầu.
