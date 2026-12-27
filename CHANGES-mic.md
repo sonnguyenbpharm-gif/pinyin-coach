@@ -67,3 +67,16 @@ node patches/mic-nhanh.mjs     # sau tất cả bản vá khác của index-Ctw_
 - Hỏi đồng ý lại một lần (`pc-mic-ok2`) vì giọng có thể đi qua Apple/Google.
 - Không còn hiện chữ Hán khi không đổi được sang Pinyin.
 - Đã thử trên bản thử, khổ iPhone, bộ nhận giọng, micro và AI giả lập. Chưa thử giọng thật, Safari iPhone thật, độ chính xác so với Google Dịch. Các mốc 1,4 giây, 7 giây và 0,55 là giá trị ban đầu.
+
+## Một biểu tượng micro, chọn Tiếng Trung hoặc Tiếng Việt; Pinyin đúng hơn, 27/12/2026 (chưa đưa lên)
+```
+node patches/mic-hai-tieng.mjs     # sau patches/mic-nhanh.mjs; không chạy lại mic-nhanh.mjs sau tệp này
+```
+- Chạm micro hiện hai lựa chọn, chọn là nghe ngay. Bỏ nhớ tiếng lần trước (`pc-mic-lang`).
+- Chờ hết câu 0,8 giây (Trung 0,85), trước là 1,4; chờ kết quả cuối tối đa 0,6 giây, trước là 1. Tiếng Việt được dịch trước trong lúc chờ.
+- Bỏ quy tắc "độ chắc dưới 0,55 thì bắt nói lại cho AI", và "bấm Chưa đúng một lần là tiếng Trung dùng AI mãi". AI chỉ tự chạy khi máy không nhận được giọng.
+- Tiếng Trung: có cách nghe khác thì hiện tối đa hai câu để chọn. Nút "Nói lại", "Để AI nghe".
+- Đổi sang Pinyin: chữ số đọc thành chữ (bản cũ bỏ mất số). Thanh nhẹ theo giọng: phổ thông xuésheng, Đài Loan xuéshēng; câu người học gõ rõ thì hiện đúng như gõ. Xóa một lần bản dịch lưu tạm.
+- Đo 230 câu mẫu, Pinyin hiện khác câu gốc: trước 68, sau 19 (chỉ còn 一, 不, 个 hiện thanh gốc và dấu nối).
+- Đo Whisper large v3 turbo, 24 câu giọng máy: đúng 16-18, giữa 1,0-1,7 giây, lâu nhất 8,5 giây. Nova-3 không có tiếng Trung trên Workers AI. Vì vậy không dùng AI làm cách chính.
+- Đã thử trên bản thử với bộ nhận giọng giả lập. Chưa thử giọng thật và iPhone thật.
