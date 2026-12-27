@@ -17,7 +17,7 @@ import PronCheck from './pron-check.js'
 import { showBackBar } from './flashcard.js'
 import { mergeDone } from './hop-nhat.js'
 import { gloss, cleanVi } from './nghia-tu.js'
-import { youtubeId, parseTranscript, lineAt, checkDictation, makeReader, dictFor } from './video-doc.js'
+import { youtubeId, parseTranscript, viCues, matchVi, lineAt, checkDictation, makeReader, dictFor } from './video-doc.js'
 
 const React = interop(reactMod(), 1)
 const J = jsxRuntime()
@@ -127,7 +127,7 @@ const MAX_BYTES = 230000 // máy chủ nhận tối đa 256 KB mỗi bản ghi
 const LEVELS = [1, 2, 3, 4, 5, 6]
 // Video gợi ý: chỉ có link tới kênh gốc, không kèm phụ đề của kênh
 const SUGGEST = [
-  { id: 'bFp37D0kK-s', level: 1, title: 'Sáng chủ nhật của tôi', about: 'Đời thường', by: 'Yiming', len: '3:23' },
+  { id: 'o51Dsn7YTjw', level: 1, title: 'Cuộc sống của Mary', about: 'Đời thường', by: 'Mandarin Click', len: '3:29' },
   { id: 'RsK2Ro4R5pQ', level: 2, title: 'Trời mưa ở công viên', about: 'Thời tiết', by: 'Two days', len: '4:36' },
 ]
 // bài lưu trước 26/12/2026 có thể mang chữ bị bảng phồn → giản đổi nhầm (什幺); sửa lại và dịch lại câu đó
@@ -227,13 +227,13 @@ function loadYouTube() {
 const YT_ERR = {
   2: 'Mã video không đúng.',
   5: 'Trình duyệt này không phát được video.',
-  100: 'Video đã bị xóa hoặc để riêng tư.',
-  101: 'Chủ kênh không cho phát video này ngoài YouTube. Hãy chọn video khác.',
-  150: 'Chủ kênh không cho phát video này ngoài YouTube. Hãy chọn video khác.',
 }
+// YouTube không cho app biết chắc lý do (kênh đã đóng cũng báo 150), nên chỉ nói điều biết chắc.
+// Gặp các mã này thì bài vẫn học được: giọng của máy đọc từng câu thay cho video.
+const GONE = new Set([100, 101, 150, 153])
 
 /** Điều khiển video theo từng câu. stopEach: luôn dừng cuối câu (các chế độ luyện). */
-function useVideo({ id, lines, offset, start, stopEach, onHeard, onTitle }) {
+function useVideo({ std, id, lines, offset, start, stopEach, onHeard, onTitle }) {
   const box = useRef(null)
   const player = useRef(null)
   const [act, setAct] = useState(start)
@@ -245,16 +245,41 @@ function useVideo({ id, lines, offset, start, stopEach, onHeard, onTitle }) {
   const loop = how === 'loop' && !stopEach
   const auto = how === 'step'
   const [rate, setRate] = useState(() => +localStorage.getItem('pc-video-rate') || 1)
-  const S = useRef({ act: start, passed: -1, hold: 0, target: 0, stopping: 0, stopAt: 0, started: false }).current
+  const [voice, setVoice] = useState(false) // video không phát được: đọc từng câu bằng giọng của máy
+  const [mute, setMute] = useState(false) // máy không có giọng tiếng Trung
+  const S = useRef({ turn: 0, act: start, passed: -1, hold: 0, target: 0, stopping: 0, stopAt: 0, started: false }).current
   Object.assign(S, { lines, offset, how, auto, loop, stopEach, rate, onHeard, onTitle })
 
   const move = (i) => {
     S.act = i
     setAct(i)
   }
+  const hush = () => {
+    S.turn++
+    window.speechSynthesis?.cancel()
+    setPlaying(false)
+  }
+  const read = (n) => {
+    const turn = ++S.turn
+    setPlaying(true)
+    speak(S.lines[n].hz, 0.9 * S.rate, std).then((ok) => {
+      if (turn !== S.turn) return // đã bấm dừng hoặc sang câu khác
+      if (ok === false) return setPlaying(false), setMute(true)
+      setMute(false)
+      S.onHeard?.(n)
+      const last = n === S.lines.length - 1
+      const next = S.loop ? n : S.auto || S.stopEach || (last && S.how !== 'all') ? -1 : last ? 0 : n + 1
+      if (next < 0) return (S.passed = n), setPlaying(false)
+      setTimeout(() => turn === S.turn && (move(next), read(next)), 500)
+    })
+  }
   const go = (i, play = true) => {
     const n = Math.max(0, Math.min(S.lines.length - 1, i))
     move(n)
+    if (S.voice) {
+      S.passed = -1
+      return play ? read(n) : hush()
+    }
     S.passed = -1
     S.stopping = 0
     S.started = true
@@ -265,8 +290,9 @@ function useVideo({ id, lines, offset, start, stopEach, onHeard, onTitle }) {
     p.seekTo(S.target, true)
     if (play) p.playVideo()
   }
-  const pause = () => player.current?.pauseVideo?.()
+  const pause = () => (S.voice ? hush() : player.current?.pauseVideo?.())
   const toggle = () => {
+    if (S.voice) return playing ? hush() : go(S.passed === S.act && !S.stopEach ? S.act + 1 : S.act)
     const p = player.current
     if (!p?.playVideo) return
     if (playing) return pause()
@@ -289,6 +315,9 @@ function useVideo({ id, lines, offset, start, stopEach, onHeard, onTitle }) {
     let dead = false
     let p = null
     let slow = 0
+    S.voice = false
+    setVoice(false)
+    setMute(false)
     setErr(null)
     setReady(false)
     loadYouTube()
@@ -311,12 +340,12 @@ function useVideo({ id, lines, offset, start, stopEach, onHeard, onTitle }) {
               S.onTitle?.(p.getVideoData?.().title)
             },
             onStateChange: (e) => {
-              if (dead) return
+              if (dead || S.voice) return
               setPlaying(e.data === 1 || e.data === 3)
               if (e.data === 1) S.started = true
               if (e.data === 2) S.stopping = 0
               // bấm phát ngay trong khung YouTube sau khi câu đã dừng: khi luyện thì nghe lại đúng câu đó
-              if (e.data === 1 && S.stopEach && S.passed === S.act && !S.stopping) return go(S.act)
+              if (e.data === 1 && !S.free && S.stopEach && S.passed === S.act && !S.stopping) return go(S.act)
               if (e.data === 1 && !S.ccOff) {
                 // phụ đề của YouTube lộ đáp án khi luyện nghe, viết; người học vẫn bật lại được bằng nút CC
                 S.ccOff = true
@@ -330,7 +359,16 @@ function useVideo({ id, lines, offset, start, stopEach, onHeard, onTitle }) {
               }
               if (e.data === 0) S.boundary?.(true)
             },
-            onError: (e) => !dead && setErr(YT_ERR[e.data] || 'Video báo lỗi. Thử lại sau.'),
+            onError: (e) => {
+              if (dead) return
+              clearTimeout(slow)
+              if (!GONE.has(e.data)) return setErr(YT_ERR[e.data] || 'Video báo lỗi. Thử lại sau.')
+              S.voice = true
+              S.passed = -1
+              setVoice(true)
+              setPlaying(false)
+              setReady(true)
+            },
           },
         })
       })
@@ -338,6 +376,7 @@ function useVideo({ id, lines, offset, start, stopEach, onHeard, onTitle }) {
     return () => {
       dead = true
       clearTimeout(slow)
+      if (S.voice) S.turn++, window.speechSynthesis?.cancel()
       player.current = null
       try {
         p?.destroy()
@@ -347,6 +386,7 @@ function useVideo({ id, lines, offset, start, stopEach, onHeard, onTitle }) {
 
   // hết một câu: lặp, dừng, hoặc chạy tiếp
   S.boundary = (ended) => {
+    if (S.free) return
     if (S.passed === S.act && !ended) return
     S.onHeard?.(S.act)
     if (S.loop) return go(S.act)
@@ -360,10 +400,12 @@ function useVideo({ id, lines, offset, start, stopEach, onHeard, onTitle }) {
     }
   }
   useEffect(() => {
-    if (!playing) return
+    if (!playing || S.voice || S.free) return
     const t = setInterval(() => {
       const p = player.current
       if (!p?.getCurrentTime) return
+      // đã dừng ở cuối câu: YouTube dừng trễ vài chục mili giây, không coi là sang câu sau
+      if (S.passed === S.act && p.getPlayerState?.() === 2) return
       const now = p.getCurrentTime() - S.offset
       if (S.stopping) {
         S.stopAt = now + S.offset
@@ -394,7 +436,15 @@ function useVideo({ id, lines, offset, start, stopEach, onHeard, onTitle }) {
   }, [playing])
 
   return {
-    box, act, playing, ready, err, rate, go, pause, toggle,
+    // canh giờ: video chạy thẳng, không dừng theo câu
+    free: (from) => {
+      S.free = from !== null
+      if (!S.free) return player.current?.pauseVideo?.()
+      player.current?.seekTo?.(Math.max(0, from), true)
+      player.current?.playVideo?.()
+    },
+    now: () => player.current?.getCurrentTime?.() ?? 0,
+    box, act, playing, ready, err, voice, mute, rate, go, pause, toggle,
     retry: () => setTryNo((n) => n + 1),
     how,
     setHow: (h) => (localStorage.setItem('pc-video-how', h), setHow(h)),
@@ -468,12 +518,54 @@ function Words({ toks, onWord, big, marks }) {
 }
 
 // ---------------------------------------------------------------- màn danh sách + thêm bài
+const todoOf = (l) => {
+  if (!l.moi) return ''
+  const a = l.lines.filter((x) => x.about).length
+  const b = l.lines.filter((x) => !x.nguoi).length
+  return [a && `Còn ${a} câu mốc giờ ước chừng.`, b && `${b} câu nghĩa do máy dịch.`].filter(Boolean).join(' ')
+}
+/** Mở thử video bằng đúng trình phát của app: biết ngay video bị gỡ hoặc kênh cấm phát, trước khi soạn bài. */
+function VideoCheck({ id, onResult }) {
+  const box = useRef(null)
+  const [state, setState] = useState({ id })
+  useEffect(() => {
+    let dead = false
+    let p = null
+    const put = (x) => !dead && (setState(x), onResult(x))
+    onResult(null)
+    loadYouTube()
+      .then((YT) => {
+        if (dead) return
+        const el = document.createElement('div')
+        box.current.replaceChildren(el)
+        p = new YT.Player(el, {
+          videoId: id,
+          host: 'https://www.youtube-nocookie.com',
+          playerVars: { playsinline: 1, rel: 0, hl: 'vi', origin: location.origin },
+          events: {
+            onReady: () => put({ id, ok: true, len: p.getDuration?.() || 0 }),
+            onError: (e) => put({ id, bad: GONE.has(e.data) ? 'Video này không phát được trong app: đã bị gỡ, hoặc kênh không cho phát ngoài YouTube. Chọn video khác.' : YT_ERR[e.data] || 'Video báo lỗi. Chọn video khác.' }),
+          },
+        })
+      })
+      .catch(() => {})
+    return () => {
+      dead = true
+      try {
+        p?.destroy()
+      } catch {}
+    }
+  }, [])
+  return h('div', { className: 'pcv-set' }, h('div', { className: 'pcv-video', ref: box, style: state.bad ? { display: 'none' } : { width: '100%', maxWidth: 300, margin: 0 } }), h('span', { className: state.bad ? 'pcv-err' : 'pcv-sub', role: 'status' }, state.bad || (state.ok ? 'Bấm phát thử để chắc video chạy được trong app.' : 'Đang kiểm tra video…')))
+}
+
 function Home() {
   const nav = useNavigate()
   const { settings } = useSettings()
   const [list, setList] = useState(null)
   const [open, setOpen] = useState(false)
-  const [f, setF] = useState({ url: '', title: '', text: '', level: 1 })
+  const [f, setF] = useState({ url: '', title: '', text: '', textVi: '', level: 1 })
+  const [check, setCheck] = useState(null) // video có phát được trong app không: { id, ok, len } | { id, bad }
   const [err, setErr] = useState(null)
   const [busy, setBusy] = useState(false)
   const [ask, setAsk] = useState(null)
@@ -541,6 +633,7 @@ function Home() {
     setF((o) => ({ ...o, [k]: e.target.value }))
   }
   const preview = useMemo(() => (f.text.trim() ? parseTranscript(f.text) : null), [f.text])
+  const own = useMemo(() => (f.textVi.trim() ? (viCues(f.textVi).length ? matchVi(f.text, f.textVi) : null) : []), [f.text, f.textVi])
   const pick = async (e) => {
     const file = e.target.files?.[0]
     e.target.value = ''
@@ -555,9 +648,12 @@ function Home() {
     if (busy) return
     const id = youtubeId(f.url)
     if (!id) return setErr('Link YouTube chưa đúng. Ví dụ: https://www.youtube.com/watch?v=…')
+    if (check?.id === id && check.bad) return setErr(check.bad)
+    if (own === null) return setErr('Ô nghĩa tiếng Việt chưa đúng: không thấy chữ Việt kèm mốc giờ. Dán lại, hoặc để trống để máy dịch.')
     if (!f.text.trim()) return setErr('Bạn chưa dán phụ đề tiếng Trung.')
     if (!preview?.length)
       return setErr(CJK.test(f.text) ? 'Phụ đề thiếu mốc giờ (0:04, 0:17…). Trên YouTube, mở bản chép lời có hiện mốc giờ rồi sao chép lại.' : 'Phụ đề này không có chữ Trung. Có thể YouTube đang hiện bản chép lời tiếng Việt hoặc tiếng Anh; hãy chọn video khác hoặc dùng tệp .srt tiếng Trung.')
+    if (check?.id === id && check.len && preview[preview.length - 1].s > check.len + 2) return setErr('Phụ đề dài hơn video. Có thể bạn dán nhầm phụ đề của video khác.')
     if (preview.length > MAX_LINES) return setErr(`Bài dài quá (${preview.length} câu). Chọn video dưới ${MAX_LINES} câu.`)
     setBusy(true)
     try {
@@ -572,10 +668,11 @@ function Home() {
         title: title || 'Bài ' + new Date().toLocaleDateString('vi-VN'),
         autoTitle: !title,
         level: +f.level,
+        moi: true, // bài tự thêm: nhắc kiểm mốc giờ, nghĩa trước khi chia sẻ
         at: Date.now(),
         openedAt: Date.now(),
         offset: 0,
-        lines: preview.map((x) => ({ s: +x.s.toFixed(2), e: +x.e.toFixed(2), hz: kit.simp(x.hz), vi: '', ...(x.about && { about: true }) })),
+        lines: preview.map((x, i) => ({ s: +x.s.toFixed(2), e: +x.e.toFixed(2), hz: kit.simp(x.hz), vi: cleanVi(own[i] || ''), ...(own[i] && { nguoi: true }), ...(x.about && { about: true }) })),
         done: {},
         last: 0,
       }
@@ -590,7 +687,7 @@ function Home() {
   }
   const show = (v) => {
     setErr(null)
-    if (v) setF({ url: 'https://www.youtube.com/watch?v=' + v.id, title: v.title, text: '', level: v.level })
+    if (v) setF({ url: 'https://www.youtube.com/watch?v=' + v.id, title: v.title, text: '', textVi: '', level: v.level })
     setOpen(true)
     setTimeout(() => form.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
   }
@@ -619,19 +716,29 @@ function Home() {
         { className: 'pcv-card pcv-grid', onSubmit: submit, ref: form, style: { scrollMarginTop: 72, gap: 16 } },
         h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '-8px -10px -8px 0' } }, h('span', { className: 'pcv-h2' }, 'Thêm video'), h(IconBtn, { d: 'close', label: 'Đóng', onClick: () => (setOpen(false), setErr(null)) })),
         h('label', { className: 'pcv-set' }, h('span', { className: 'pcv-lab' }, 'Link YouTube'), h('input', { className: 'pcv-in', value: f.url, onChange: set('url'), placeholder: 'https://www.youtube.com/watch?v=…', inputMode: 'url', autoCapitalize: 'none', autoCorrect: 'off' })),
+        fid && h(VideoCheck, { key: fid, id: fid, onResult: setCheck }),
         h(
           'div',
           { className: 'pcv-set' },
           h('label', { htmlFor: 'pcv-text', className: 'pcv-lab' }, 'Phụ đề tiếng Trung'),
-          h('div', { className: 'pcv-sub' }, 'Trên máy tính, mở video, bấm “thêm” dưới tên video rồi “Hiện bản chép lời”. Bôi đen toàn bộ, sao chép và dán vào đây. App tự tách câu và bỏ phần Pinyin, bản dịch đi kèm.'),
+          h('div', { className: 'pcv-sub' }, 'Làm trên máy tính. Bấm nút dưới đây: YouTube mở ra bằng tiếng Trung. Bấm “…更多” dưới tên video, rồi “内容转文字”. Bôi đen cả bảng chữ hiện ra, sao chép và dán vào đây.'),
           h('textarea', { id: 'pcv-text', className: 'pcv-in', rows: 4, value: f.text, onChange: set('text'), placeholder: '0:00 …\n0:04 …' }),
           h(
             'div',
             { className: 'pcv-row' },
-            fid && h('a', { href: 'https://www.youtube.com/watch?v=' + fid, target: '_blank', rel: 'noreferrer', className: 'pcv-btn sm' }, 'Mở video'),
+            fid && h('a', { href: `https://www.youtube.com/watch?v=${fid}&hl=zh-CN&persist_hl=0`, target: '_blank', rel: 'noreferrer', className: 'pcv-btn sm' }, 'Mở bản tiếng Trung'),
             h('label', { className: 'pcv-btn sm', style: { cursor: 'pointer', position: 'relative' } }, 'Chọn tệp .srt, .vtt', h('input', { type: 'file', accept: '.srt,.vtt,.txt,text/plain', onChange: pick, 'aria-label': 'Chọn tệp phụ đề', style: { position: 'absolute', inset: 0, opacity: 0, width: '100%' } })),
           ),
           preview && h('span', { className: 'pcv-sub', role: 'status' }, preview.length ? `Đọc được ${preview.length} câu, dài ${fmt(preview[preview.length - 1].e)}.` : 'Chưa đọc được câu nào.'),
+        ),
+        h(
+          'div',
+          { className: 'pcv-set' },
+          h('label', { htmlFor: 'pcv-text-vi', className: 'pcv-lab' }, 'Nghĩa tiếng Việt của kênh (nếu có)'),
+          h('div', { className: 'pcv-sub' }, 'Nhiều kênh có sẵn phụ đề Việt, đúng hơn máy dịch. Bấm nút dưới, mở “Bản chép lời”, sao chép và dán. Để trống thì máy dịch.'),
+          h('textarea', { id: 'pcv-text-vi', className: 'pcv-in', rows: 3, value: f.textVi, onChange: set('textVi'), placeholder: '0:00 …\n0:04 …' }),
+          fid && h('div', { className: 'pcv-row' }, h('a', { href: `https://www.youtube.com/watch?v=${fid}&hl=vi&persist_hl=0`, target: '_blank', rel: 'noreferrer', className: 'pcv-btn sm' }, 'Mở bản tiếng Việt')),
+          f.textVi.trim() && h('span', { className: 'pcv-sub', role: 'status' }, own === null ? 'Đây chưa phải phụ đề tiếng Việt có mốc giờ.' : preview?.length ? `Ghép được nghĩa cho ${own.filter(Boolean).length}/${preview.length} câu. Câu còn lại máy dịch.` : 'Dán phụ đề tiếng Trung trước.'),
         ),
         h('label', { className: 'pcv-set' }, h('span', { className: 'pcv-lab' }, 'Tên bài'), h('input', { className: 'pcv-in', value: f.title, onChange: set('title'), maxLength: 60, placeholder: 'Để trống thì lấy tên video' })),
         h(Seg, { label: 'Trình độ', options: LEVELS.map((k) => [k, 'HSK ' + k]), value: +f.level, onChange: (k) => setF((o) => ({ ...o, level: k })) }),
@@ -666,6 +773,7 @@ function Home() {
           h(
             'div',
             { className: 'pcv-row' },
+            todoOf(l) && h('span', { className: 'pcv-sub', style: { width: '100%' } }, todoOf(l) + ' Mở bài để kiểm lại trước khi chia sẻ.'),
             h(Btn, { cls: 'sm main', disabled: !!wait, onClick: () => share(l, true) }, wait === l.id ? 'Đang gửi…' : inPool.has(l.id) ? 'Cập nhật bản chia sẻ' : 'Cho mọi người cùng học'),
             inPool.has(l.id) && h(Btn, { cls: 'sm', disabled: !!wait, onClick: () => share(l, false) }, 'Ngừng chia sẻ'),
           ),
@@ -840,6 +948,7 @@ function Lesson({ first, dict, lib }) {
   }, [])
 
   const v = useVideo({
+    std,
     id,
     lines,
     offset,
@@ -849,6 +958,8 @@ function Lesson({ first, dict, lib }) {
     onTitle: async (t) => {
       if (!first.autoTitle || !t) return
       first.autoTitle = false
+      const head = t.split(/\s*[|｜]\s*/)[0] // bỏ phần tên loạt bài của kênh
+      if (head.length > 2) t = head
       if (CJK.test(t)) t = (await kit.toVi(kit.simp(t), std).catch(() => null))?.text
       if (!t || CJK.test(t)) return
       t = [...t.trim()].slice(0, 60).join('')
@@ -968,8 +1079,8 @@ function Lesson({ first, dict, lib }) {
       .getItem(lineId(i))
       .then(async (it) => it && it.vi === old && (await kit.openDb()).put('library', { ...it, vi: x })) // thẻ đã lưu theo nghĩa vừa sửa
       .catch(() => {})
-    setLines((L) => L.map((l, k) => (k === i ? { ...l, vi: x } : l)))
-    patchLesson(id, (r) => ({ ...r, lines: r.lines.map((l, k) => (k === i ? { ...l, vi: x, ed: Date.now() } : l)) })).catch(() => setNote('Chưa lưu được nghĩa mới.'))
+    setLines((L) => L.map((l, k) => (k === i ? { ...l, vi: x, nguoi: true } : l)))
+    patchLesson(id, (r) => ({ ...r, lines: r.lines.map((l, k) => (k === i ? { ...l, vi: x, nguoi: true, ed: Date.now() } : l)) })).catch(() => setNote('Chưa lưu được nghĩa mới.'))
   }
   // chỉnh chỗ bắt đầu của một câu (mốc ước chưa khớp); câu trước kết thúc đúng chỗ đó
   const nudge = (i, d) => {
@@ -981,6 +1092,22 @@ function Lesson({ first, dict, lib }) {
     setLines(fix)
     patchLesson(id, (x) => ({ ...x, lines: fix(x.lines) })).catch(() => setNote('Chưa lưu được mốc giờ mới.'))
   }
+  const [canh, setCanh] = useState(false)
+  // marks[i] = giây bắt đầu câu i do người học chạm; câu trước kết thúc ở đó
+  const saveTimes = (marks) => {
+    const now = Date.now()
+    const fix = (L) => {
+      const out = L.map((l, k) => (marks[k] === undefined ? l : (({ about, ...x }) => ({ ...x, s: marks[k], ed: now }))(l)))
+      return out.map((l, k) => {
+        const next = out[k + 1]
+        const e = next && (marks[k + 1] !== undefined || l.e > next.s) ? next.s : l.e
+        return e === l.e && marks[k] === undefined ? l : { ...l, e: +Math.max(l.s + 0.4, e).toFixed(2), ed: now }
+      })
+    }
+    setLines(fix)
+    return patchLesson(id, (x) => ({ ...x, lines: fix(x.lines) })).then(() => setNote('Đã lưu mốc giờ mới.'), () => setNote('Chưa lưu được mốc giờ mới.'))
+  }
+  const rough = lines.filter((l) => l.about).length
   const shift = (d) => {
     const o = +Math.max(-10, Math.min(10, offset + d)).toFixed(1)
     setOffset(o)
@@ -1025,9 +1152,11 @@ function Lesson({ first, dict, lib }) {
     h(
       'div',
       { className: 'pcv-stick' },
-      h('div', { className: 'pcv-video', ref: v.box }),
+      h('div', { className: 'pcv-video', ref: v.box, style: v.voice ? { display: 'none' } : null }),
+      v.voice &&
+        h('div', { className: 'pcv-card pcv-grid', role: 'status', style: { padding: 12, gap: 8 } }, h('span', { className: 'pcv-lab' }, 'Video này không còn phát được'), h('span', { className: 'pcv-sub' }, v.mute ? 'Máy này cũng chưa có giọng đọc tiếng Trung. Vào cài đặt giọng nói của máy để thêm, rồi bấm Phát.' : 'Video đã bị gỡ, hoặc chủ kênh không cho phát ngoài YouTube. Bạn vẫn học được cả bài: bấm Phát để nghe giọng máy đọc từng câu.'), h('div', { className: 'pcv-row' }, h(Btn, { cls: 'sm', onClick: v.retry }, 'Thử lại video'))),
       v.err && h('div', { className: 'pcv-err', role: 'alert', style: { marginTop: 8 } }, v.err, h('div', { className: 'pcv-row', style: { marginTop: 8 } }, h(Btn, { cls: 'sm', onClick: v.retry }, 'Thử lại'), h('a', { href: 'https://www.youtube.com/watch?v=' + id, target: '_blank', rel: 'noreferrer', className: 'pcv-btn sm' }, 'Mở trên YouTube'))),
-      h(
+      !canh && h(
         'div',
         { className: 'pcv-ctl', role: 'toolbar', 'aria-label': 'Điều khiển video' },
         h(Btn, { 'aria-label': 'Câu trước', disabled: !v.ready || i === 0, onClick: () => v.go(i - 1) }, h(Icon, { d: 'prev' })),
@@ -1037,8 +1166,8 @@ function Lesson({ first, dict, lib }) {
         h(Btn, { 'aria-label': 'Tốc độ ' + num(v.rate) + ' lần. Bấm để đổi', onClick: () => v.setRate({ 1: 0.75, 0.75: 0.5, 0.5: 1.25, 1.25: 1 }[v.rate]) }, num(v.rate) + '×'),
       ),
     ),
-    !v.err && !v.playing && v.ready && !count('nghe') && h('div', { className: 'pcv-sub' }, 'Nếu bấm Phát mà video chưa chạy, chạm thẳng vào video một lần.'),
-    h(
+    !canh && !v.err && !v.voice && !v.playing && v.ready && !count('nghe') && h('div', { className: 'pcv-sub' }, 'Nếu bấm Phát mà video chưa chạy, chạm thẳng vào video một lần.'),
+    !canh && h(
       'div',
       { className: 'pcv-tabs', role: 'tablist' },
       MODES.map(([m, label]) => h('button', { key: m, type: 'button', role: 'tab', 'aria-selected': mode === m, onClick: () => change(m) }, label)),
@@ -1049,7 +1178,8 @@ function Lesson({ first, dict, lib }) {
       (tr.on
         ? h('div', { className: 'pcv-sub', role: 'status' }, `Đang dịch, còn ${missing} câu…`)
         : h('div', { className: tr.err ? 'pcv-err' : 'pcv-sub', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 } }, `Còn ${missing} câu chưa dịch. ${tr.err || ''}`, h(Btn, { cls: 'sm', onClick: again }, 'Dịch tiếp'))),
-    h(Body, { key: mode, ...ctx }),
+    first.moi && rough > 0 && !canh && !v.voice && h('div', { className: 'pcv-card', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: 12 } }, h('span', { className: 'pcv-sub' }, `${rough} câu có mốc giờ ước chừng. Canh lại để video dừng đúng chỗ.`), h(Btn, { cls: 'sm', disabled: !v.ready, onClick: () => (v.pause(), setCanh(true)) }, 'Canh giờ')),
+    canh ? h(Timing, { v, lines, toks, offset, onClose: (marks) => (v.free(null), setCanh(false), Object.keys(marks).length && saveTimes(marks)) }) : h(Body, { key: mode, ...ctx }),
     h('div', { className: 'pcv-row', style: { justifyContent: 'space-between' } }, inDeck && h(Link, { to: '/review?deck=' + encodeURIComponent('t:' + deckTag({ title }) + ':1'), className: 'pcv-btn sm line' }, 'Ôn thẻ của bài này'), h('span', { className: 'pcv-sub' }, 'Pinyin và bản dịch do máy tạo.')),
     sheet?.set &&
       h(
@@ -1060,6 +1190,7 @@ function Lesson({ first, dict, lib }) {
         h(Seg, { label: 'Nghĩa tiếng Việt', options: [['all', 'Mọi câu'], ['now', 'Câu đang học'], ['off', 'Ẩn']], value: view.vi, onChange: (vi) => setView({ vi }) }),
         h(Seg, { label: 'Cỡ chữ', options: [[0.88, 'Nhỏ'], [1, 'Vừa'], [1.2, 'Lớn']], value: view.size, onChange: (size) => setView({ size }) }),
         h('div', null, h(Switch, { label: 'Hiện Pinyin', on: view.py, onClick: () => setView({ py: !view.py }) }), h(Switch, { label: 'Chế độ nghe (làm mờ chữ)', on: view.blur, onClick: () => setView({ blur: !view.blur }) }), h(Switch, { label: 'Tự cuộn theo câu', on: view.scroll, onClick: () => setView({ scroll: !view.scroll }) })),
+        !v.voice && h('div', { className: 'pcv-opt' }, h('span', null, 'Canh giờ từng câu' + (rough ? ` (${rough} câu ước chừng)` : '')), h(Btn, { cls: 'sm', disabled: !v.ready, onClick: () => (setSheet(null), v.pause(), setCanh(true)) }, 'Bắt đầu')),
         h('div', { className: 'pcv-opt' }, h('span', null, 'Chữ lệch tiếng cả bài'), h('span', { className: 'pcv-row', style: { gap: 4, flexWrap: 'nowrap' } }, h(Btn, { cls: 'sm', 'aria-label': 'Chữ hiện sớm hơn', onClick: () => shift(-0.2) }, '−'), h('span', { style: { minWidth: 48, textAlign: 'center' } }, num(offset) + ' s'), h(Btn, { cls: 'sm', 'aria-label': 'Chữ hiện muộn hơn', onClick: () => shift(0.2) }, '+'))),
       ),
     sheet?.word &&
@@ -1074,6 +1205,38 @@ function Lesson({ first, dict, lib }) {
       ),
     sheet?.edit >= 0 && h(EditLine, { key: sheet.edit, k: sheet.edit, line: lines[sheet.edit], toks: toks[sheet.edit], v, nudge, setVi, onClose: () => setSheet(null) }),
     note && h('div', { className: 'pcv-toast', role: 'status' }, note),
+  )
+}
+
+// ---- Canh giờ: video chạy thẳng, nghe câu mới bắt đầu thì chạm
+const REACT = 0.25 // tay chạm trễ hơn tai chừng này giây
+function Timing({ v, lines, toks, offset, onClose }) {
+  const [k, setK] = useState(() => Math.max(0, lines.findIndex((l) => l.about)))
+  const marks = useRef({}).current
+  const run = (i) => {
+    v.free((marks[i - 1] ?? lines[i - 1]?.s ?? lines[i].s - 3) + offset)
+  }
+  const tap = () => {
+    if (!v.playing) return run(k) // video chưa chạy hoặc đang dừng: chạm lúc này không phải mốc giờ
+    const lo = k ? (marks[k - 1] ?? lines[k - 1].s) + 0.4 : 0
+    marks[k] = +Math.max(lo, v.now() - offset - REACT * v.rate).toFixed(2)
+    if (k === lines.length - 1) return onClose(marks)
+    setK(k + 1)
+  }
+  const back = () => {
+    const i = Math.max(0, k - 1)
+    delete marks[i]
+    setK(i)
+    run(i)
+  }
+  return h(
+    'div',
+    { className: 'pcv-card pcv-grid', style: { padding: 16, gap: 12 } },
+    h('div', { className: 'pcv-sub' }, `Câu ${k + 1}/${lines.length}. Nghe câu này vừa bắt đầu thì chạm nút xanh. Nếu video chưa chạy, chạm thẳng vào video một lần.`),
+    h(Words, { toks: toks[k], big: true }),
+    h('div', { className: 'pcv-vi' }, lines[k].vi || '…'),
+    h('button', { type: 'button', className: 'pcv-btn main', style: { minHeight: 72 }, onPointerDown: (e) => e.button === 0 && tap(), onClick: (e) => e.detail === 0 && tap() }, v.playing ? 'Câu này bắt đầu' : 'Phát video'),
+    h('div', { className: 'pcv-row' }, h(Btn, { cls: 'sm', disabled: !k, onClick: back }, 'Làm lại câu trước'), h(Btn, { cls: 'sm', onClick: () => onClose(marks) }, Object.keys(marks).length ? 'Dừng và lưu' : 'Đóng')),
   )
 }
 

@@ -433,6 +433,7 @@ async function boot() {
   } catch {}
   const first = !ls.get(LS.since)
   let touched = 0 // lần chạm gần nhất
+  const bootAt = Date.now()
   for (const t of ['pointerdown', 'click', 'keydown']) addEventListener(t, () => (touched = Date.now()), { capture: true, passive: true })
   const start = syncOnce({ pullOnly: true })
   let late = false // app mở trước khi kéo xong
@@ -495,7 +496,13 @@ async function boot() {
       .then((r) => vis && r && r.pulled && refresh(touched < at)) // đã chạm vào app thì chỉ báo, không tự tải lại
       .catch(() => {})
   })
-  navigator.serviceWorker?.addEventListener('message', (e) => e.data === 'pc-update' && refresh(false, 'Có bản mới của app'))
+  navigator.serviceWorker?.addEventListener('message', (e) => {
+    if (e.data !== 'pc-update') return
+    // vừa mở app, chưa chạm gì: nhận bản mới ngay; mỗi lần mở app chỉ tự tải lại một lần
+    const now = !touched && Date.now() - bootAt < 30000 && !sessionStorage.getItem('pc-moi')
+    if (now) sessionStorage.setItem('pc-moi', '1')
+    refresh(now, 'Có bản mới của app')
+  })
   window.addEventListener('pagehide', () => syncOnce().catch(() => {}))
   window.addEventListener('online', () => syncOnce().catch(() => {}))
   // vừa đăng nhập trong app: kéo dữ liệu tài khoản về rồi tải lại để app đọc

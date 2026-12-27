@@ -1,6 +1,6 @@
 // Bài thử phần đọc phụ đề và so bài viết (node patches/thu-video.mjs)
 import assert from 'node:assert/strict'
-import { youtubeId, parseTranscript, splitSentences, readNumbers, lineAt, checkDictation } from '../assets/video-doc.js'
+import { youtubeId, parseTranscript, matchVi, viCues, splitSentences, readNumbers, lineAt, checkDictation } from '../assets/video-doc.js'
 const id = 'aqz-KE-bpKQ'
 for (const u of [id, `https://youtu.be/${id}?t=3`, `https://www.youtube.com/watch?v=${id}`, `https://m.youtube.com/watch?app=desktop&v=${id}&t=4s`, `https://youtube.com/shorts/${id}`]) assert.equal(youtubeId(u), id, u)
 assert.equal(youtubeId('https://example.com/abc'), null)
@@ -35,6 +35,13 @@ assert.deepEqual(checkDictation('wo xian he shui', w).words, [true, false, true,
 assert.deepEqual(checkDictation('wo he shui', w).words, [true, false, true, true])
 assert.deepEqual(checkDictation('', w).words, [false, false, false, false])
 assert.equal(checkDictation('nv ren', ['nǚrén']).ok, true)
+// ghép nghĩa tiếng Việt: hai bản gộp câu khác nhau; không khớp thì để trống (câu tự viết)
+const zhT = '0:01\n1秒钟\n我叫小安。 我是老师。\n0:09\n9秒钟\n我住在这里。\n0:15\n15秒钟\n他是医生。 她是学生。\n1:09\n1分钟9秒钟\n你好。 再见。'
+const viT = '0:01\n1 giây\nTôi tên là Tiểu An. Tôi là giáo viên.\n0:09\n9 giây\nTôi sống ở đây. Anh ấy là bác sĩ.\n0:19\n19 giây\nCô ấy là học sinh.\n1:09\n1 phút, 9 giây\nXin chào. Chào nhé. Tạm biệt.'
+assert.deepEqual(parseTranscript(zhT).map((x) => x.s).filter((s) => [1, 9, 15, 69].includes(s)), [1, 9, 15, 69])
+assert.deepEqual(matchVi(zhT, viT), ['Tôi tên là Tiểu An.', 'Tôi là giáo viên.', 'Tôi sống ở đây.', 'Anh ấy là bác sĩ.', 'Cô ấy là học sinh.', '', ''])
+assert.equal(viCues('0:01\nMy name is An.\n0:05\nI live here.').length, 0)
+assert.equal(matchVi(zhT, viT).length, parseTranscript(zhT).length)
 // tách từ và Pinyin (từ điển thật của app, câu tự viết)
 import fs from 'node:fs'
 import { makeReader } from '../assets/video-doc.js'
@@ -43,7 +50,7 @@ const read = (z, std) => makeReader(dict, z, std)(z).map((w) => w.py).join(' ')
 for (const [z, p] of [
   ['我喜欢吃鸡蛋', 'wǒ xǐhuan chī jīdàn'], ['吃水果', 'chī shuǐguǒ'], ['吃什么呢', 'chī shénme ne'], ['一个苹果', 'yí gè píngguǒ'], ['一杯牛奶', 'yì bēi niúnǎi'],
   ['我不是老师', 'wǒ búshì lǎoshī'], ['他说得很好', 'tā shuō de hěn hǎo'], ['我得走了', 'wǒ děi zǒu le'], ['头发很长', 'tóufa hěn cháng'], ['两只猫', 'liǎng zhī māo'],
-  ['休息一下', 'xiūxi yíxià'], ['我们一起去', 'wǒmen yìqǐ qù'], ['不想看', 'bùxiǎng kàn'], ['第一个', 'dìyī gè'],
+  ['休息一下', 'xiūxi yíxià'], ['我们一起去', 'wǒmen yìqǐ qù'], ['他们一起来中国', 'tāmen yìqǐ lái zhōngguó'], ['不想看', 'bùxiǎng kàn'], ['第一个', 'dìyī gè'],
   ['七点四十四分', 'qī diǎn sìshísì fēn'], ['我们在哪儿', 'wǒmen zài nǎr'], ['女儿', 'nǚ’ér'],
   // lỗi QC 2026-12-26
   ['我想买纸', 'wǒ xiǎng mǎi zhǐ'], ['我渴了', 'wǒ kě le'], ['我养了一只鸡', 'wǒ yǎng le yì zhī jī'],

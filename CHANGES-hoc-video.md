@@ -55,3 +55,19 @@ Khi máy mất kho dữ liệu nhưng còn dấu đồng bộ, `sync.js` từng 
 
 ## Gọn thanh điệu ở Luyện câu (26/12/2026)
 - `patches/gon-thanh-dieu.mjs`: bỏ thẻ "Thanh 2 (lên): …" vì ô âm tiết phía trên đã ghi thanh; ghi chú biến điệu dưới câu thành nút "Ghi chú thanh", mặc định thu gọn, nhớ lựa chọn.
+
+## Video bị gỡ, tự nhận bản mới (27/12/2026)
+- Nguyên nhân bài "Sáng chủ nhật của tôi" (`bFp37D0kK-s`) hỏng: chủ kênh đã đóng tài khoản YouTube.
+- `video-hoc.js`: YouTube báo lỗi 100, 101, 150, 153 thì không chặn bài nữa; giọng của máy đọc từng câu, đủ các kiểu phát.
+- `video-hoc.js`: sửa lỗi có sẵn, dừng ở cuối câu mà đôi khi nhảy sang câu sau (YouTube dừng trễ).
+- `video-hoc.js`: video gợi ý HSK 1 đổi sang "Cuộc sống của Mary" (`o51Dsn7YTjw`).
+- `sync.js`: có bản mới mà người học chưa chạm vào app trong 30 giây đầu thì tự tải lại, tối đa một lần mỗi lần mở; còn lại hiện nút Cập nhật.
+- Kho bài chung: lệnh thêm bài nằm ở `ban-thu/data/bai-san.sql`, không nằm trong repo này.
+
+## Tự thêm video ngay trên app (27/12/2026)
+- Ô link: mở thử video bằng đúng trình phát của app; video đã gỡ hoặc cấm phát bị chặn trước khi soạn bài.
+- Nút "Mở bản tiếng Trung" / "Mở bản tiếng Việt": mở YouTube với `hl=zh-CN` / `hl=vi` để bản chép lời hiện đúng thứ tiếng.
+- Ô nghĩa tiếng Việt của kênh: `matchVi` (video-doc.js) ghép theo đoạn hai bên cùng bắt đầu; số câu không khớp thì để trống cho máy dịch.
+- "Canh giờ từng câu": video chạy thẳng, nghe câu mới thì chạm; chỉ nhận khi video đang phát, trừ 0,25 giây phản xạ.
+- Trước khi chia sẻ, báo số câu mốc giờ ước chừng và số câu do máy dịch. Trường `moi`, `nguoi` chỉ nằm trên máy người thêm.
+- Tách từ: 一起来 = 一起 + 来. Tên bài tự lấy bỏ phần sau dấu "|".

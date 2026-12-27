@@ -95,7 +95,10 @@ export function splitSentences(text) {
  * Trả [{ s, e, hz, about? }] theo thứ tự thời gian; e là lúc hết câu (giây).
  * about: mốc giờ ước theo độ dài câu, vì nhiều câu chung một mốc.
  */
-export function parseTranscript(raw) {
+export const parseTranscript = (raw) => zhCues(raw).flatMap((c) => c.lines)
+
+/** Các đoạn phụ đề theo mốc giờ, chưa lọc ngôn ngữ: [{ s, e?, t }]. */
+function readCues(raw) {
   const text = String(raw || '').replace(/^\ufeff/, '').replace(/\r\n?/g, '\n')
   const cues = []
   if (/\d[.,]\d{3}\s*-->/.test(text)) {
@@ -131,8 +134,12 @@ export function parseTranscript(raw) {
       else if (cur && r.line.trim()) cur.t += ' ' + (cur.t ? r.line : unlabel(r.line, cur.s))
     })
   }
+  return cues.sort((a, b) => a.s - b.s)
+}
+
+function zhCues(raw) {
   const out = []
-  for (const c of cues.sort((a, b) => a.s - b.s)) {
+  for (const c of readCues(raw)) {
     // phụ đề hai thứ tiếng: chỉ giữ dòng có chữ Trung
     const zh = clean(c.t.split('\n').filter((x) => CJK.test(x)).join(' '))
     if (!CJK.test(zh)) continue
@@ -141,7 +148,7 @@ export function parseTranscript(raw) {
     if (last && last.s === c.s) last.zh += ' ' + zh
     else out.push({ s: c.s, e: c.e, zh })
   }
-  return out.flatMap((x, i) => {
+  return out.map((x, i) => {
     const next = out[i + 1]?.s ?? Infinity
     let e = Math.min(x.e ?? next, next)
     const parts = splitSentences(x.zh).map(readNumbers)
@@ -149,12 +156,59 @@ export function parseTranscript(raw) {
     const sum = len.reduce((a, b) => a + b, 0)
     if (!Number.isFinite(e)) e = x.s + Math.max(3, sum * 0.45)
     let at = x.s
-    return parts.map((hz, k) => {
+    const lines = parts.map((hz, k) => {
       const s = at
       at = k === parts.length - 1 ? e : at + ((e - x.s) * len[k]) / sum
       return { s: +s.toFixed(2), e: +at.toFixed(2), hz, ...(parts.length > 1 && { about: true }) }
     })
+    return { s: x.s, lines }
   })
+}
+
+const VI = /[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉĩịọỏốồổỗộớờởỡợụủũứừửữựỳỵỷỹ]/i
+/** Phụ đề này có phải tiếng Việt không (có mốc giờ và chữ riêng của tiếng Việt). */
+export const viCues = (raw) => {
+  const cues = readCues(raw)
+    .map((c) => ({ s: c.s, t: clean(c.t.replace(/\n/g, ' ')) }))
+    .filter((c) => c.t && !CJK.test(c.t))
+  return cues.filter((c) => VI.test(c.t)).length * 2 > cues.length ? cues : []
+}
+/**
+ * Ghép phụ đề tiếng Việt của kênh vào từng câu tiếng Trung. Hai bản hay gộp câu khác nhau, nên chỉ so
+ * trong đoạn mà hai bên cùng bắt đầu; số câu không khớp thì để trống (máy dịch câu đó), không đoán.
+ * Trả mảng nghĩa cùng thứ tự với parseTranscript(rawZh); '' = chưa ghép được.
+ */
+export function matchVi(rawZh, rawVi) {
+  const Z = zhCues(rawZh)
+  const V = viCues(rawVi)
+  const out = []
+  const cuts = [] // [đoạn Trung, đoạn Việt] cùng bắt đầu, lệch dưới 1 giây
+  let j = 0
+  Z.forEach((z, i) => {
+    let k = j
+    while (k < V.length && V[k].s < z.s - 0.999) k++
+    if (k < V.length && Math.abs(V[k].s - z.s) < 1) cuts.push([i, k]), (j = k + 1)
+  })
+  let done = 0
+  cuts.forEach(([i, k], n) => {
+    const [i2, k2] = cuts[n + 1] || [Z.length, V.length]
+    while (done < i) out.push(...Z[done++].lines.map(() => ''))
+    const zh = Z.slice(i, i2).flatMap((c) => c.lines)
+    const cues = V.slice(k, k2).map((c) => c.t)
+    const all = cues.join(' ')
+    const sent = (all.match(/(?:[^.!?…]|[.](?=\d))+[.!?…]*["”’]*/g) || []).map((x) => x.trim()).filter((x) => /[\p{L}\d]/u.test(x))
+    let vi = zh.length === 1 ? [all] : [sent, cues].find((x) => x.length === zh.length)
+    if (vi && zh.length > 1) {
+      // câu dài phải ứng với nghĩa dài; lệch hẳn tức là ghép nhầm chỗ
+      const size = zh.map((l) => l.hz.replace(/[^\u3400-\u9fff\w]/g, '').length)
+      const rate = all.length / size.reduce((a, b) => a + b, 0)
+      if (vi.some((t, x) => t.length / size[x] > rate * 2.5 || t.length / size[x] < rate / 2.5)) vi = null
+    }
+    out.push(...zh.map((_, x) => (vi ? vi[x][0].toUpperCase() + vi[x].slice(1) : '')))
+    done = i2
+  })
+  while (done < Z.length) out.push(...Z[done++].lines.map(() => ''))
+  return out
 }
 
 /** Dòng đang nói ở giây t (-1 nếu chưa tới câu đầu). */
@@ -324,6 +378,7 @@ export function makeReader(dict, text, std = 'cn') {
     for (let i = 0; i < n; i++)
       for (let l = 1; l <= 7 && i + l <= n; l++) {
         const w = run.slice(i, i + l)
+        if (w === '起来' && run[i - 1] === '一') continue // 一起来 = 一起 + 来
         const number = l > 1 && NUMERAL.test(w) && /[十百千万]/.test(w) // 四十四 là một số
         const e = number ? { rank: 0, vi: '1' } : best.get(w)
         if (!e && l > 1) continue
