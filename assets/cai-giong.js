@@ -55,6 +55,13 @@ const CSS = `
 #pc-cg .bao{padding:10px 12px;border-radius:12px;background:#fffbeb;color:#92400e}.dark #pc-cg .bao{background:rgba(245,158,11,.15);color:#fbbf24}
 @media(min-width:640px){#pc-cg{align-items:center}#pc-cg .hop{border-radius:24px}}
 `
+// iPhone: giọng đọc chạy ở kênh âm thanh riêng của hệ thống nên công tắc Im lặng tắt được nó, trong khi tiếng bíp,
+// nhạc và video vẫn kêu. Vì vậy nghe được tiếng bíp chưa có nghĩa là giọng đọc sẽ ra tiếng.
+const IMLANG = [
+  'Nhìn cạnh trái iPhone, phía trên hai nút âm lượng. Nút gạt đang **lộ vạch cam** là đang Im lặng: gạt về phía màn hình để **hết vạch cam**.',
+  'Máy không có nút gạt: vuốt từ góc trên bên phải xuống, tắt biểu tượng **chuông gạch chéo**.',
+  'Bấm **Nghe thử** ở dưới, trong lúc máy đọc thì bấm nút **tăng âm lượng**. Đang nối tai nghe hoặc loa Bluetooth thì tắt đi.',
+]
 const rich = (el, text) => {
   text.split('**').forEach((t, i) => el.append(i % 2 ? Object.assign(document.createElement('b'), { textContent: t }) : t))
   return el
@@ -93,7 +100,15 @@ export function open(start) {
   const before = document.activeElement
   const had = new Set(G().ds().map((v) => v.voiceURI))
   let step = 0
+  // đã nghe được bằng giọng v: nhớ giọng và khép hướng dẫn
+  const done = (v) => {
+    G().chon(v)
+    store(STEP, null)
+    store('pc-nghe-ok', '1')
+    box.replaceChildren(E('div', { className: 'dau' }, E('h2', { textContent: 'Xong rồi!' })), P(`App sẽ đọc bằng giọng **${ten(v)}**. Bạn đổi lại được trong Cài đặt của app.` + (IOS ? ' Lần sau tự nhiên không nghe thấy, hãy xem lại nút Im lặng trước.' : '')), E('div', { className: 'nut' }, B('Bắt đầu học', close, 'chinh')))
+  }
   let timer = 0
+  let loa = false // iPhone: đã soát nút Im lặng, sang thử loa
   const close = () => {
     store(STEP, null)
     clearInterval(timer)
@@ -116,7 +131,7 @@ export function open(start) {
     store(STEP, String(n))
     const X = E('button', { type: 'button', className: 'dong', textContent: '×', onclick: close })
     X.setAttribute('aria-label', 'Đóng')
-    box.replaceChildren(E('div', { className: 'dau' }, E('h2', { textContent: ['Mở app bằng ' + (IOS ? 'Safari' : 'Chrome'), 'Thử loa', 'Tải giọng tiếng Trung', 'Nghe thử giọng'][n] }), X), n ? E('div', { className: 'buoc', textContent: `Bước ${n}/3` }) : '')
+    box.replaceChildren(E('div', { className: 'dau' }, E('h2', { textContent: ['Mở app bằng ' + (IOS ? 'Safari' : 'Chrome'), IOS && !loa && list().length ? 'Tắt chế độ Im lặng' : 'Thử loa', 'Tải giọng tiếng Trung', 'Nghe thử giọng'][n] }), X), n ? E('div', { className: 'buoc', textContent: `Bước ${n}/3` }) : '')
     if (note) box.append(P(note, 'bao'))
     const nut = E('div', { className: 'nut' })
     if (n === 0) {
@@ -133,6 +148,16 @@ export function open(start) {
         }, 'chinh'),
         B('Vẫn thử ở đây', () => go(1)),
       )
+    } else if (n === 1 && IOS && !loa && list().length) {
+      box.append(P('iPhone đang để **Im lặng** thì app không đọc ra tiếng, dù nhạc và video vẫn kêu.'), E('ol', {}, ...IMLANG.map((t) => rich(E('li', {}), t))))
+      const v = list()[0]
+      const say = B('Nghe thử', async () => {
+        say.disabled = true
+        await G().noi(v)
+        say.disabled = false
+        if (nut.childElementCount < 2) nut.append(B('Nghe được rồi', () => done(v)), B('Vẫn im', () => ((loa = true), go(1))))
+      }, 'chinh')
+      nut.append(say)
     } else if (n === 1) {
       box.append(P('Bấm nút dưới đây. Bạn sẽ nghe hai tiếng bíp.'))
       const hoi = [B('Có nghe tiếng bíp', () => go(G().ds().length ? 3 : 2)), B('Không nghe gì', () => go(1, IOS ? 'Loa đang bị tắt. Gạt công tắc **Im lặng** ở cạnh trái máy về phía màn hình (máy không có công tắc thì tắt Im lặng trong Trung tâm điều khiển), tắt Bluetooth, tăng âm lượng, rồi thử lại.' : 'Loa đang bị tắt. Tăng âm lượng, tắt Bluetooth rồi thử lại.'))]
@@ -146,12 +171,6 @@ export function open(start) {
     } else {
       const ds = list()
       box.append(P('Bấm từng giọng để nghe câu “Nǐ hǎo”. Giọng nào nghe được thì chọn giọng đó.'))
-      const done = (v) => {
-        G().chon(v)
-        store(STEP, null)
-        store('pc-nghe-ok', '1')
-        box.replaceChildren(E('div', { className: 'dau' }, E('h2', { textContent: 'Xong rồi!' })), P(`App sẽ đọc bằng giọng **${ten(v)}**. Bạn đổi lại được trong Cài đặt của app.`), E('div', { className: 'nut' }, B('Bắt đầu học', close, 'chinh')))
-      }
       for (const v of ds) {
         const row = E('div', { className: 'nut' })
         const say = B(`Nghe ${ten(v)}${isTW(v) ? ' (Đài Loan)' : ' (phổ thông)'}`, async () => {
@@ -165,7 +184,7 @@ export function open(start) {
         box.append(row)
       }
       nut.append(
-        B('Giọng nào cũng im', () => go(2, IOS ? 'Xóa giọng vừa tải, khởi động lại iPhone rồi tải lại giọng khác. Vẫn im thì bấm **Chép thông tin máy** và gửi cho người hỗ trợ.' : 'Khởi động lại máy rồi tải lại giọng khác.')),
+        B('Giọng nào cũng im', () => go(2, IOS ? 'Xem lại nút **Im lặng** một lần nữa (không còn vạch cam). Vẫn im thì tải thêm một giọng khác theo các bước dưới, khởi động lại iPhone rồi thử lại. Vẫn im thì bấm **Chép thông tin máy** và gửi cho người hỗ trợ.' : 'Khởi động lại máy rồi tải lại giọng khác.')),
         chep(),
       )
     }

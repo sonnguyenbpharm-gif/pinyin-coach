@@ -68,3 +68,9 @@ node patches/cham-ro.mjs && node patches/giong-may.mjs     # đúng thứ tự n
 - iPhone có khi báo đã đọc xong mà loa im, app không tự biết được. Trên iPhone, sau lần Nghe đầu tiên app hỏi "Bạn có nghe thấy tiếng Trung vừa đọc không?". Trả lời "Có nghe" thì không hỏi nữa; "Không nghe" thì mở hướng dẫn.
 - App mở bên trong Messenger, Facebook, Zalo, Instagram, Line: khung hướng dẫn chỉ cách mở bằng Safari hoặc Chrome trước.
 - Sửa trong `assets/cai-giong.js` và `patches/cai-giong.mjs`.
+
+## iPhone im tiếng vì nút Im lặng, 28/12/2026
+
+- Trên iPhone, Safari cho giọng đọc chạy ở kênh âm thanh riêng (WebKit: `setUsesApplicationAudioSession:NO`), nên `audioSession = playback` không giúp giọng đọc vượt nút Im lặng. Tiếng bíp thì vượt được, vì vậy hướng dẫn cũ kết luận "loa tốt" và bảo đi tải giọng: sai hướng.
+- `assets/cai-giong.js`: trên iPhone có giọng Trung, bước đầu là tắt Im lặng rồi nghe thử bằng chính giọng đọc; vẫn im mới thử loa và tải giọng.
+- Đã thử bằng iPhone giả lập trên trình duyệt. Chưa thử trên iPhone thật.
