@@ -26,6 +26,7 @@ import {
   fn as IconDone,
 } from './index-Ctw_Wxtz.js'
 import PronCheck from './pron-check.js'
+import Pin from './linh-vat.js'
 
 const React = interop(reactMod(), 1)
 const J = jsxRuntime()
@@ -828,7 +829,7 @@ function Study({ item, all, deck, nav, resume, onMode, dir, setDir }) {
       h(
         Card,
         { className: 'flex flex-col items-center gap-4 p-8 text-center' },
-        h(IconDone, { size: 32, className: 'text-brand-600' }),
+        done ? h(Pin, { hinh: 'hoan-thanh', co: 112 }) : h(IconDone, { size: 32, className: 'text-brand-600' }),
         h('div', { className: 'text-lg font-semibold' }, done ? 'Xong bộ này' : 'Không có thẻ nào ở đây'),
         done > 0 && h('p', { className: 'text-sm text-slate-500' }, `Bạn vừa chấm ${done} lượt. Lịch ôn lại đã được tự xếp.`),
         next && h(Link, { to: '/review?deck=' + encodeURIComponent(next.key), className: 'pcfc-show block' }, 'Học tiếp: ' + next.name),

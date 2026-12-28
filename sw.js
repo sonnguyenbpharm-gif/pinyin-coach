@@ -144,7 +144,7 @@ async function refresh() {
     if (!changed) changed = !same(buf, await old.match(key).then((r) => r && r.arrayBuffer()))
     if (!/\.(js|html)$|\/$/.test(key)) return
     const inAssets = key.includes('/assets/')
-    const refs = [...new TextDecoder().decode(buf).matchAll(/["'`](\.\/[\w./-]+\.(?:js|css))(?:\?[^"'`]*)?["'`]/g)].map((m) => keyOf(new URL(m[1], key)))
+    const refs = [...new TextDecoder().decode(buf).matchAll(/["'`](\.\/(?:[\w./-]+\.(?:js|css)|linh-vat\/[\w-]+\.svg))(?:\?[^"'`]*)?["'`]/g)].map((m) => keyOf(new URL(m[1], key)))
     // tệp được import thẳng thì bắt buộc phải có, thiếu là app không mở được
     const hard = new Set([...new TextDecoder().decode(buf).matchAll(/\b(?:from|import)\s*["'](\.\/[\w./-]+\.js)["']/g)].map((m) => keyOf(new URL(m[1], key))))
     await Promise.all(refs.filter((r) => !r.endsWith('/sw.js')).map((r) => visit(r, !inAssets || hard.has(r))))

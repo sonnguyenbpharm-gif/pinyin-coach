@@ -14,6 +14,7 @@ import {
   __pcSpeak as speak,
 } from './index-Ctw_Wxtz.js'
 import PronCheck from './pron-check.js'
+import Pin from './linh-vat.js'
 import { showBackBar } from './flashcard.js'
 import { mergeDone } from './hop-nhat.js'
 import { gloss, cleanVi } from './nghia-tu.js'
@@ -1266,6 +1267,7 @@ function Lesson({ first, dict, lib }) {
       MODES.map(([m, label]) => h('button', { key: m, type: 'button', role: 'tab', 'aria-selected': mode === m, onClick: () => change(m) }, label)),
     ),
     mode !== 'tu' && h('div', { style: { display: 'flex', alignItems: 'center', gap: 10 } }, h('div', { className: 'pcv-bar', style: { flex: 1 } }, h('div', { style: { width: (count(mode) / n) * 100 + '%' } })), h('span', { className: 'pcv-sub' }, `${count(mode)}/${n} câu`)),
+    h(Pin, { loai: 'xong', moi: true, xong: n > 0 && MODES.every(([m]) => m === 'tu' || count(m) === n), text: 'Bạn đã học xong cả bài!' }),
     finished && nextMode && h('div', { className: 'pcv-card', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: 12 } }, h('span', { className: 'pcv-vi' }, 'Xong phần này. Nghe lại bài vài ngày liền sẽ nhớ lâu hơn.'), h(Btn, { cls: 'main sm', onClick: () => change(nextMode[0]) }, 'Sang ' + nextMode[1])),
     missing > 0 &&
       (tr.on
