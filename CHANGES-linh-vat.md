@@ -31,3 +31,7 @@ Chạy lại không sao. Thiếu một chuỗi neo thì dừng, không ghi tệp
 ## Chưa làm
 - Shadowing chưa có Pīn: màn này tự thu âm, không dùng chung nút micro. Nghe câu trong video YouTube cũng không hiện Pīn.
 - Chưa thử trên iPhone thật và Safari.
+
+## Biểu tượng app là Pīn (28/12/2026)
+- `icon.svg`, `icon-192.png`, `icon-512.png` đổi sang mặt gấu đen; giữ nguyên tên tệp nên không phải sửa màn nào. Làm lại bằng `patches/bieu-tuong.mjs`, xuất PNG bằng `sips`.
+- iPhone giữ biểu tượng cũ của app đã thêm ra màn hình chính: phải xóa biểu tượng rồi thêm lại.
