@@ -1,6 +1,6 @@
 // Bài thử phần đọc phụ đề và so bài viết (node patches/thu-video.mjs)
 import assert from 'node:assert/strict'
-import { grabLink, readGrab, youtubeId, parseTranscript, matchVi, viCues, splitSentences, readNumbers, lineAt, checkDictation } from '../assets/video-doc.js'
+import { grabLink, readGrab, youtubeId, parseTranscript, matchVi, pairVi, viCues, splitSentences, readNumbers, lineAt, checkDictation } from '../assets/video-doc.js'
 const id = 'aqz-KE-bpKQ'
 for (const u of [id, `https://youtu.be/${id}?t=3`, `https://www.youtube.com/watch?v=${id}`, `https://m.youtube.com/watch?app=desktop&v=${id}&t=4s`, `https://youtube.com/shorts/${id}`]) assert.equal(youtubeId(u), id, u)
 assert.equal(youtubeId('https://example.com/abc'), null)
@@ -42,6 +42,19 @@ assert.deepEqual(parseTranscript(zhT).map((x) => x.s).filter((s) => [1, 9, 15, 6
 assert.deepEqual(matchVi(zhT, viT), ['Tôi tên là Tiểu An.', 'Tôi là giáo viên.', 'Tôi sống ở đây.', 'Anh ấy là bác sĩ.', 'Cô ấy là học sinh.', '', ''])
 assert.equal(viCues('0:01\nMy name is An.\n0:05\nI live here.').length, 0)
 assert.equal(matchVi(zhT, viT).length, parseTranscript(zhT).length)
+// hai bản chia đoạn giống nhau, đoạn Trung bị tách vì dấu cách: gộp lại, lấy mốc và nghĩa của kênh
+{
+  const zh = '0:06\n今天早上 我在家喝茶\n0:14\n你好！我是小安。\n0:20\n再见'
+  const vi = '0:06\nSáng nay tôi uống trà ở nhà\n0:14\nXin chào! Tôi là Tiểu An.\n0:20\nTạm biệt nhé'
+  const x = pairVi(zh, vi)
+  assert.deepEqual(x.lines.map((l) => [l.s, l.hz, !!l.about]), [[6, '今天早上，我在家喝茶', false], [14, '你好！', true], [17.1, '我是小安。', true], [20, '再见', false]].map((r, i) => [x.lines[i].s, r[1], r[2]]))
+  assert.deepEqual([x.lines[0].s, x.lines[0].e], [6, 14])
+  assert.deepEqual(x.vi, ['Sáng nay tôi uống trà ở nhà', 'Xin chào!', 'Tôi là Tiểu An.', 'Tạm biệt nhé'])
+  // chia đoạn khác nhau thì giữ như cũ
+  const y = pairVi(zh, '0:06\nSáng nay tôi uống trà\n0:10\nở nhà của tôi\n0:20\nTạm biệt nhé')
+  assert.equal(y.lines.length, parseTranscript(zh).length)
+  assert.equal(y.vi.length, y.lines.length)
+}
 // tách từ và Pinyin (từ điển thật của app, câu tự viết)
 import fs from 'node:fs'
 import { makeReader } from '../assets/video-doc.js'
@@ -58,6 +71,8 @@ for (const [z, p] of [
   ['我还你钱', 'wǒ huán nǐ qián'], ['把书还了', 'bǎ shū huán le'], ['我还没吃', 'wǒ hái méi chī'], ['他得了第一名', 'tā dé le dìyī míng'],
   ['妈妈得走了', 'māma děi zǒu le'], ['小明得走了', 'xiǎo míng děi zǒu le'], ['长得真漂亮', 'zhǎng de zhēn piàoliang'], ['弹钢琴', 'tán gāngqín'], ['睡不着', 'shuì bù zháo'],
   ['大夫', 'dàifu'], ['一月', 'yīyuè'], ['一百', 'yìbǎi'], ['一千', 'yìqiān'], ['三百一十', 'sānbǎiyīshí'], ['看一看', 'kànyikàn'], ['试一试', 'shìyishì'], ['画画儿', 'huàhuàr'],
+  // hội thoại HSK 1 (28/12/2026)
+  ['今天你好漂亮', 'jīntiān nǐ hǎo piàoliang'], ['你好', 'nǐhǎo'], ['下个星期一有考试', 'xià gè xīngqīyī yǒu kǎoshì'], ['你们喜欢吃哪国菜', 'nǐmen xǐhuan chī nǎ guó cài'], ['那她是哪国人', 'nà tā shì nǎ guó rén'], ['高大中在吗', 'gāo dà zhōng zài ma'],
 ]) assert.equal(read(z), p, z)
 assert.equal(read('星期', 'tw'), 'xīngqí')
 // bảng phồn → giản không được đụng chữ đã giản thể

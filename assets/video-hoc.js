@@ -17,7 +17,7 @@ import PronCheck from './pron-check.js'
 import { showBackBar } from './flashcard.js'
 import { mergeDone } from './hop-nhat.js'
 import { gloss, cleanVi } from './nghia-tu.js'
-import { youtubeId, parseTranscript, viCues, matchVi, lineAt, checkDictation, makeReader, dictFor, grabLink, readGrab } from './video-doc.js'
+import { youtubeId, parseTranscript, viCues, pairVi, lineAt, checkDictation, makeReader, dictFor, grabLink, readGrab } from './video-doc.js'
 import { align, readSound } from './canh-gio.js'
 
 const React = interop(reactMod(), 1)
@@ -135,8 +135,20 @@ const SUGGEST = [
   { id: 'z6NEcgeFcJk', level: 1, title: 'Bài 3: Bạn tên là gì?', about: 'Giới thiệu bản thân', by: 'ExcellentChinese', len: '5:20' },
   { id: 'DbOGc5hs9UU', level: 1, title: 'Bài 4: Cô ấy là cô giáo tiếng Trung của tôi', about: 'Người quen', by: 'ExcellentChinese', len: '8:00' },
   { id: 'hYhcdK3trjE', level: 1, title: 'Bài 5: Con gái cô ấy năm nay 20 tuổi', about: 'Gia đình, tuổi tác', by: 'ExcellentChinese', len: '7:04' },
+  // vlog người bản xứ nói chậm; đã kiểm 28/12/2026: cho nhúng, có phụ đề tiếng Trung của kênh
+  { id: 'QsIZAfU4ysw', level: 1, title: 'Vlog chỉ dùng từ HSK 1', about: 'Một ngày ở nhà', by: 'jiayouchinese', len: '10:37' },
+  { id: '_ruair2VGnk', level: 1, title: 'Trong công viên có gì?', about: 'Đi dạo công viên', by: '大大 Mandarin Chinese', len: '12:37' },
+  { id: 'cFoO_C77l5Q', level: 1, title: 'Một ngày của Emily', about: 'Sinh hoạt hằng ngày', by: 'Emily Chinese', len: '9:50' },
+  { id: '4N33a-_OpJw', level: 2, title: 'Buổi sáng của tôi', about: 'Thói quen buổi sáng', by: 'jiayouchinese', len: '9:01' },
+  { id: 'ive5H8hCBFs', level: 2, title: 'Đi siêu thị', about: 'Mua đồ, hỏi giá', by: 'jiayouchinese', len: '7:20' },
+  { id: 'g75_ZqCjulc', level: 2, title: 'Buổi tối ở Trung Quốc', about: 'Đi dạo buổi tối', by: '大大 Mandarin Chinese', len: '12:37' },
   { id: 'RsK2Ro4R5pQ', level: 2, title: 'Trời mưa ở công viên', about: 'Thời tiết', by: 'Two days', len: '4:36' },
 ]
+// hội thoại của sách mở Elementary Chinese I: giấy phép CC BY-NC 4.0 buộc ghi nguồn, báo có chỉnh sửa, không dùng để bán
+const BOOK = new Set(['hhC_hwP_BvE', '9JobXL2IaZA', 'ZUnyXj0wGIA', '9RJuv0EcyXQ', 'KjG7NPOySqY', 'VrAqYFfe9_E', '5Dp35luJZa8', 'jrw5CH2_5V8', 'SciVrM9pdWI', 'wl5fnGOmkvM'])
+const credit = (id) =>
+  BOOK.has(id) &&
+  h('p', { className: 'pcv-sub' }, 'Lời thoại: ', h('a', { href: 'https://openbooks.lib.msu.edu/chs101/', target: '_blank', rel: 'noreferrer', style: { textDecoration: 'underline' } }, 'Elementary Chinese I'), ', Wenying Zhou, ', h('a', { href: 'https://creativecommons.org/licenses/by-nc/4.0/', target: '_blank', rel: 'noreferrer', style: { textDecoration: 'underline' } }, 'CC BY-NC 4.0'), '. App thêm mốc giờ, Pinyin, nghĩa tiếng Việt và sửa vài chữ theo lời nói trong video.')
 // bài lưu trước 26/12/2026 có thể mang chữ bị bảng phồn → giản đổi nhầm (什幺); sửa lại và dịch lại câu đó
 const mend = (z) => z.replace(/幺/g, '么').replace(/㝉/g, '宁').replace(/着(?=名|作)/g, '著').replace(/〇/g, '零')
 const getLesson = async (id) => {
@@ -237,7 +249,7 @@ const YT_ERR = {
 }
 // YouTube không cho app biết chắc lý do (kênh đã đóng cũng báo 150), nên chỉ nói điều biết chắc.
 // Gặp các mã này thì bài vẫn học được: giọng của máy đọc từng câu thay cho video.
-const GONE = new Set([100, 101, 150, 153])
+const GONE = new Set([100, 101, 150, 152, 153])
 
 /** Điều khiển video theo từng câu. stopEach: luôn dừng cuối câu (các chế độ luyện). */
 function useVideo({ std, id, lines, offset, start, stopEach, onHeard, onTitle }) {
@@ -681,8 +693,9 @@ function Home() {
     setErr(null)
     setF((o) => ({ ...o, [k]: e.target.value }))
   }
-  const preview = useMemo(() => (f.text.trim() ? parseTranscript(f.text) : null), [f.text])
-  const own = useMemo(() => (f.textVi.trim() ? (viCues(f.textVi).length ? matchVi(f.text, f.textVi) : null) : []), [f.text, f.textVi])
+  const pair = useMemo(() => (f.text.trim() && f.textVi.trim() && viCues(f.textVi).length ? pairVi(f.text, f.textVi) : null), [f.text, f.textVi])
+  const preview = useMemo(() => pair?.lines || (f.text.trim() ? parseTranscript(f.text) : null), [f.text, pair])
+  const own = pair ? pair.vi : f.textVi.trim() ? (viCues(f.textVi).length ? [] : null) : []
   const pick = async (e) => {
     const file = e.target.files?.[0]
     e.target.value = ''
@@ -1260,7 +1273,8 @@ function Lesson({ first, dict, lib }) {
         : h('div', { className: tr.err ? 'pcv-err' : 'pcv-sub', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 } }, `Còn ${missing} câu chưa dịch. ${tr.err || ''}`, h(Btn, { cls: 'sm', onClick: again }, 'Dịch tiếp'))),
     first.moi && rough > 0 && !canh && !v.voice && h('div', { className: 'pcv-card', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: 12 } }, h('span', { className: 'pcv-sub' }, `${rough} câu có mốc giờ ước chừng. Canh lại để video dừng đúng chỗ.`), h(Btn, { cls: 'sm', disabled: !v.ready, onClick: () => (v.pause(), setCanh(true)) }, 'Canh giờ')),
     canh ? h(Timing, { v, lines, toks, offset, onClose: (marks) => (v.free(null), setCanh(false), Object.keys(marks).length && saveTimes(marks)) }) : h(Body, { key: mode, ...ctx }),
-    h('div', { className: 'pcv-row', style: { justifyContent: 'space-between' } }, inDeck && h(Link, { to: '/review?deck=' + encodeURIComponent('t:' + deckTag({ title }) + ':1'), className: 'pcv-btn sm line' }, 'Ôn thẻ của bài này'), h('span', { className: 'pcv-sub' }, 'Pinyin và bản dịch do máy tạo.')),
+    h('div', { className: 'pcv-row', style: { justifyContent: 'space-between' } }, inDeck && h(Link, { to: '/review?deck=' + encodeURIComponent('t:' + deckTag({ title }) + ':1'), className: 'pcv-btn sm line' }, 'Ôn thẻ của bài này'), h('span', { className: 'pcv-sub' }, BOOK.has(id) ? 'Pinyin do máy tạo.' : 'Pinyin và bản dịch do máy tạo.')),
+    credit(id),
     sheet?.set &&
       h(
         Sheet,

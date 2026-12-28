@@ -226,6 +226,36 @@ export function matchVi(rawZh, rawVi) {
   return out
 }
 
+/**
+ * Câu tiếng Trung kèm nghĩa của kênh. Khi hai bản phụ đề chia đoạn giống nhau mà một đoạn Trung bị tách thành nhiều
+ * mảnh chưa có nghĩa thì gộp lại thành một câu: mốc giờ là của kênh, nghĩa đủ câu, khỏi dịch máy.
+ * Trả { lines, vi } cùng thứ tự.
+ */
+const JOIN_MAX = 26 // số chữ; dài hơn thì khó học trong một lượt nghe
+export function pairVi(rawZh, rawVi) {
+  const Z = zhCues(rawZh)
+  const V = viCues(rawVi)
+  const old = matchVi(rawZh, rawVi)
+  const lines = []
+  const vi = []
+  const same = (a, b) => (a === undefined && b === undefined) || Math.abs(a - b) < 1
+  let n = 0
+  Z.forEach((z, i) => {
+    const mine = old.slice(n, (n += z.lines.length))
+    const k = V.findIndex((c) => same(c.s, z.s))
+    const size = z.lines.reduce((a, l) => a + (l.hz.match(/[\u3400-\u9fff]/g) || []).length, 0)
+    if (z.lines.length > 1 && k >= 0 && mine.some((x) => !x) && size <= JOIN_MAX && same(V[k + 1]?.s, Z[i + 1]?.s)) {
+      const hz = z.lines.map((l, j) => (j < z.lines.length - 1 && !/[，。！？!?…、；]$/.test(l.hz) ? l.hz + '，' : l.hz)).join('')
+      lines.push({ s: z.s, e: z.lines[z.lines.length - 1].e, hz })
+      vi.push(V[k].t[0].toUpperCase() + V[k].t.slice(1))
+    } else {
+      lines.push(...z.lines)
+      vi.push(...mine)
+    }
+  })
+  return { lines, vi }
+}
+
 /** Dòng đang nói ở giây t (-1 nếu chưa tới câu đầu). */
 export function lineAt(lines, t) {
   let lo = 0
@@ -394,6 +424,11 @@ export function makeReader(dict, text, std = 'cn') {
       for (let l = 1; l <= 7 && i + l <= n; l++) {
         const w = run.slice(i, i + l)
         if (w === '起来' && run[i - 1] === '一') continue // 一起来 = 一起 + 来
+        const next = run[i + l] || ''
+        if (w === '你好' && /[漂美帅高忙厉聪可]/.test(next)) continue // 你好漂亮 = 你 + 好 (rất) + 漂亮
+        if (/^[上下这]个星期$/.test(w) && /[一二三四五六日天]/.test(next)) continue // 下个星期一 = 下个 + 星期一
+        if (/^国[人菜]$/.test(w) && run[i - 1] === '哪') continue // 哪国菜 = 哪国 + 菜
+        if (w === '高大' && next === '中') continue // 高大中 là tên người trong bài hội thoại
         const number = l > 1 && NUMERAL.test(w) && /[十百千万]/.test(w) // 四十四 là một số
         const e = number ? { rank: 0, vi: '1' } : best.get(w)
         if (!e && l > 1) continue
@@ -596,7 +631,21 @@ async function grab(app) {
       for (const [t, x] of f) grid[Math.round(t * 100)] = db(x)
       for (let i = 1; i < grid.length; i++) grid[i] ??= grid[i - 1] ?? -60
       const lags = []
-      for (const k of [0.02, 0.25, 0.5, 0.75, 0.98]) {
+      // đường thẳng qua các lần đo, bỏ lần đo trật
+      const mid = (a) => a.sort((x, y) => x - y)[a.length >> 1]
+      let slope = 0
+      let base = 0
+      const line = () => {
+        if (lags.length < 3) return false
+        slope = mid(lags.flatMap(([t, d], i) => lags.slice(i + 1).map(([u, e]) => (e - d) / (u - t || 1))))
+        base = mid(lags.map(([t, d]) => d - slope * t))
+        return Math.abs(slope) <= 0.005 && lags.filter(([t, d]) => Math.abs(d - base - slope * t) < 0.08).length >= 4
+      }
+      let straight = false
+      const spots = [0.02, 0.25, 0.5, 0.75, 0.98, 0.12, 0.37, 0.62, 0.87, 0.18, 0.31, 0.44, 0.56, 0.69, 0.81]
+      for (let j = 0; j < spots.length; j++) {
+        if (j === 5 && (straight = line())) break
+        const k = spots[j]
         if (skip) return ''
         tell('Sắp xong: đang chỉnh độ trễ…')
         const t0 = loud[Math.floor(loud.length * k)]
@@ -630,16 +679,28 @@ async function grab(app) {
         }
         if (best[0] / got.length < 8) lags.push([t0, best[1]])
       }
-      // đường thẳng qua các lần đo, bỏ lần đo trật
-      const mid = (a) => a.sort((x, y) => x - y)[a.length >> 1]
-      if (lags.length < 3) return ''
-      const slope = mid(lags.flatMap(([t, d], i) => lags.slice(i + 1).map(([u, e]) => (e - d) / (u - t || 1))))
-      const base = mid(lags.map(([t, d]) => d - slope * t))
-      if (Math.abs(slope) > 0.005 || lags.filter(([t, d]) => Math.abs(d - base - slope * t) < 0.08).length < 3) return ''
+      // độ trễ lên xuống không đều (máy bận, thẻ chạy nền): đo dày hơn rồi nội suy giữa hai chỗ đo gần nhất
+      let late = (t) => base + slope * t
+      if (!straight) {
+        lags.sort((x, y) => x[0] - y[0])
+        // bỏ lần đo lệch hẳn so với cả hai bên
+        const ok = lags.filter(([, d], i) => {
+          const near = [lags[i - 1], lags[i + 1]].filter(Boolean)
+          return near.some((x) => Math.abs(x[1] - d) < 0.25)
+        })
+        if (ok.length < 6 || ok.length < lags.length * 0.7) return ''
+        late = (t) => {
+          const i = ok.findIndex((x) => x[0] >= t)
+          if (i === 0) return ok[0][1]
+          if (i < 0) return ok[ok.length - 1][1]
+          const [a, b] = [ok[i - 1], ok[i]]
+          return a[1] + ((b[1] - a[1]) * (t - a[0])) / (b[0] - a[0] || 1)
+        }
+      }
       const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
       const out = new Array(Math.ceil(v.duration / 0.02)).fill(null)
       for (const [t, x] of f) {
-        const i = Math.round((t - base - slope * t) / 0.02)
+        const i = Math.round((t - late(t)) / 0.02)
         if (i >= 0 && i < out.length) out[i] = Math.max(out[i] ?? 0, x)
       }
       // lỗ hổng ngắn giữa hai lần đo thì lấy số ngay trước

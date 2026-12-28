@@ -87,3 +87,10 @@ Khi máy mất kho dữ liệu nhưng còn dấu đồng bộ, `sync.js` từng 
 - `video-hoc.js`, `SUGGEST`: bài 1–5 Giáo trình chuẩn HSK 1 của kênh ExcellentChinese (`8rF4nh1-0n0`, `nnWHNgUb5n8`, `z6NEcgeFcJk`, `DbOGc5hs9UU`, `hYhcdK3trjE`). Đã kiểm: cho nhúng, có phụ đề zh-Hans của kênh.
 - App chỉ chứa link; phụ đề do người thêm lấy bằng nút "Lấy phụ đề".
 - `video-doc.js` (`unhead`): tự bỏ dòng tiêu đề kiểu "text 1. 课文 1" khi đọc phụ đề; "课文" trong câu nói thật vẫn giữ. Bỏ cả Pinyin in kèm đầu dòng ("Xie Xie 谢谢") khi số âm tiết bằng số chữ. Đã soát phụ đề cả 5 bài. Bài đã tạo từ trước không tự đổi.
+
+## 10 hội thoại HSK 1–2, ghép nghĩa của kênh, vlog gợi ý (28/12/2026)
+- 10 bài hội thoại ngắn (16 giây đến 1 phút) do người bản xứ đóng, theo sách mở *Elementary Chinese I* (Wenying Zhou, CC BY-NC 4.0). Chữ theo phụ đề in trên video, mốc giờ đo từ tiếng nói. Màn học ghi nguồn (`BOOK`, `credit` trong `video-hoc.js`). Giấy phép không cho dùng để bán. Bài nằm ở kho chung trên máy chủ, không nằm trong repo này.
+- `pairVi` (`video-doc.js`): phụ đề Trung và Việt chia đoạn giống nhau thì gộp các mảnh bị tách vì dấu cách, lấy mốc và nghĩa của kênh. Thử với `QsIZAfU4ysw`: từ 25/125 câu có nghĩa lên 70/74 câu.
+- Tách từ: 你好漂亮, 下个星期一, 哪国人/哪国菜 đọc đúng.
+- Gợi ý thêm 6 vlog có phụ đề tiếng Trung của kênh. Mã lỗi 152 của YouTube cũng chuyển sang giọng máy.
+- Canh giờ theo giọng: độ trễ lên xuống không đều thì trước đây bỏ hết kết quả (`ive5H8hCBFs`: 4/5 lần đo khớp vẫn bỏ). Nay đo thêm 10 chỗ rồi nội suy. Nút `Lấy phụ đề` là mã nằm trong dấu trang, nên phải kéo lại nút một lần để có bản mới.
