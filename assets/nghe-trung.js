@@ -82,13 +82,31 @@ export const daTai = () => {
     return false
   }
 }
+let do_ = { n: 0, dinh: 0, sr: 0 }
+/** Số đo âm thanh của câu vừa rồi, để tìm lỗi micro từ ảnh chụp màn hình. */
+export const soDo = () => `${(do_.n / (do_.sr || 1)).toFixed(1)} giây · to ${do_.dinh.toFixed(3)} · ${do_.sr / 1000}k`
+/** Nghe một bản ghi 16 kHz có sẵn. */
+export function ngheBanGhi(x, { xong, loi }) {
+  const id = ++so
+  cb = { id, chu() {}, xong, loi }
+  const m = may()
+  m.postMessage({ t: 'bat', id, sr: 16000 })
+  for (let o = 0; o < x.length; o += 1600) m.postMessage({ t: 'pcm', id, x: x.slice(o, o + 1600) })
+  m.postMessage({ t: 'het', id })
+}
 /** Bắt đầu một câu từ nguồn âm thanh đang mở. Trả { het, huy }. */
 export async function bat(nguon, { chu, xong, loi }) {
   const ctx = nguon.context
   const id = ++so
   const v = { id, chu, xong, loi }
   cb = v
-  const gui = (x) => cb === v && w?.postMessage({ t: 'pcm', id, x }, [x.buffer])
+  do_ = { n: 0, dinh: 0, sr: ctx.sampleRate }
+  const gui = (x) => {
+    if (cb !== v) return
+    do_.n += x.length
+    for (let i = 0; i < x.length; i += 8) do_.dinh = Math.max(do_.dinh, Math.abs(x[i]))
+    w?.postMessage({ t: 'pcm', id, x }, [x.buffer])
+  }
   may().postMessage({ t: 'bat', id, sr: ctx.sampleRate })
   let nut
   try {
