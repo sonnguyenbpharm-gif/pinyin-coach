@@ -7,7 +7,6 @@ let cho = null
 let cb = null // { id, chu, xong, loi }
 let so = 0
 const nghe = new Set()
-let pt = 0
 let ranh = 0
 // không dùng 3 phút thì tắt máy nghe cho nhẹ máy; lần sau mở lại từ bộ nhớ, không tải lại
 const hen = () => {
@@ -26,14 +25,14 @@ function may() {
   w = new Worker(new URL('./nghe-trung-worker.js', import.meta.url))
   w.onmessage = ({ data: d }) => {
     if (d.t === 'tai') {
-      pt = d.pt
-      for (const f of nghe) f(pt)
+      for (const f of nghe) f(d.pt)
     } else if (d.t === 'san') {
       tt = 'san'
       try {
         localStorage.setItem(CO, '1')
       } catch {}
       cho?.ok()
+      nghe.clear()
       hen()
     } else if (d.t === 'chu') d.id === cb?.id && cb.chu(d.text)
     else if (d.t === 'xong') {
@@ -52,6 +51,7 @@ function hong(loi) {
   w?.terminate()
   w = null
   tt = 'chua'
+  nghe.clear()
   cho?.hong(new Error(loi || 'lỗi máy nghe'))
   cho = null
   const v = cb
@@ -75,8 +75,6 @@ export function mo(tienDo) {
   }
   return p
 }
-export const dangTai = () => tt === 'dang'
-export const san = () => tt === 'san'
 export const daTai = () => {
   try {
     return localStorage.getItem(CO) === '1'
@@ -84,8 +82,6 @@ export const daTai = () => {
     return false
   }
 }
-export const phanTram = () => pt
-
 /** Bắt đầu một câu từ nguồn âm thanh đang mở. Trả { het, huy }. */
 export async function bat(nguon, { chu, xong, loi }) {
   const ctx = nguon.context

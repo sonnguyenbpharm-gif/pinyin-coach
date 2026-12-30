@@ -96,9 +96,13 @@ const viec = {
   mo() {
     moP ||= mo()
     moP.then(
-      () => postMessage({ t: 'san' }),
+      () => {
+        postMessage({ t: 'san' })
+        for (const d of doi.splice(0)) lam(d)
+      },
       (e) => {
         moP = null
+        doi.length = 0
         postMessage({ t: 'loi', loi: String(e?.message || e) })
       },
     )
@@ -131,11 +135,17 @@ const viec = {
     cau = null
   },
 }
-onmessage = ({ data }) => {
+const doi = [] // âm thanh tới trước khi máy nghe sẵn sàng: giữ lại, xử lý sau
+const lam = (d) => {
   try {
-    viec[data.t](data)
+    viec[d.t](d)
   } catch (e) {
     cau = null
-    postMessage({ t: 'loi', id: data.id, loi: String(e?.message || e) })
+    postMessage({ t: 'loi', id: d.id, loi: String(e?.message || e) })
   }
+}
+onmessage = ({ data }) => {
+  if (data.t === 'mo' || may) return lam(data)
+  if (data.t === 'huy' || data.t === 'bat') doi.length = 0
+  doi.push(data)
 }

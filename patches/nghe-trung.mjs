@@ -5,18 +5,12 @@ const F = 'assets/index-Ctw_Wxtz.js'
 const TRUNG = `  /*pc-nghe-trung*/
   // tiếng Trung: máy nghe chạy trên máy người học, chữ ra dần; giọng không gửi đi. Hỏng thì chuyển sang AI máy chủ
   const mod=()=>window.__pcNgheTrung?Promise.resolve(window.__pcNgheTrung):import(\`./nghe-trung.js\`).then(m=>window.__pcNgheTrung=m),
-    taiMay=async()=>{
-      const m=await mod().catch(()=>null);
-      if(!m)return setMsg({err:\`Chưa tải được bộ nghe. Kiểm tra mạng rồi thử lại.\`});
-      setMsg({load:m.phanTram()});
-      try{await m.mo(x=>gone.current||setMsg(q=>q?.load!=null?{load:x}:q));gone.current||setMsg(q=>q?.load!=null?{load:\`xong\`}:q)}
-      catch{gone.current||setMsg(q=>q?.load!=null?{load:\`hong\`}:q)}},
     trung=async()=>{
       cp();setMsg(null);setLang(\`zh\`);wav.current=null;
       const m=window.__pcNgheTrung||await mod().catch(()=>null);
       if(!m||!window.Worker||!window.WebAssembly)return auto(void 0,\`zh\`);
-      if(!m.san()&&!m.daTai())return m.phanTram()>0&&m.dangTai()?taiMay():setMsg({load:\`hoi\`});
-      const c=new xp;let phien=null,timer=0,cho=0,hong=!1,xongRoi=!1,voiced=0;
+      if(!m.daTai()&&navigator.connection?.saveData)return auto(void 0,\`zh\`); // đang tiết kiệm dữ liệu: không tự tải 43 MB
+      const c=new xp;let phien=null,timer=0,cho=0,xongRoi=!1,voiced=0;
       const me={__pc:{stop:()=>end(),abort:()=>{don();c.cleanup();if(dev.current===me)dev.current=null}}},
         mine=()=>dev.current===me&&!gone.current,
         don=()=>{clearInterval(timer);clearTimeout(cho);phien?.huy();phien=null},
@@ -25,19 +19,21 @@ const TRUNG = `  /*pc-nghe-trung*/
           if(im){me.__pc.abort();setSt(\`idle\`);return setMsg({err:\`Không nghe thấy tiếng nói. Chạm micro rồi nói lại.\`})}
           setSt(\`busy\`);phien?.het();
           c.stop().then(({blob})=>Cc(blob)).then(x=>{wav.current=x}).catch(()=>{});
-          cho=setTimeout(loi,8e3)},
-        loi=()=>{if(!mine())return;me.__pc.abort();setSt(\`idle\`);setMsg({err:\`Bộ nghe trên máy bị lỗi. Bạn nói lại, hoặc để AI máy chủ nghe.\`,lang:\`zh\`})},
+          may.then(()=>{if(mine())cho=setTimeout(loi,8e3)})},
+        loi=()=>{if(!mine())return;me.__pc.abort();setSt(\`idle\`);setMsg({err:m.daTai()?\`Bộ nghe trên máy bị lỗi. Bạn nói lại, hoặc để AI nghe.\`:\`Chưa tải được bộ nghe. Kiểm tra mạng, hoặc để AI nghe.\`,lang:\`zh\`})},
         xong=t=>{
           if(!mine())return;clearTimeout(cho);phien=null;dev.current=null;setSt(\`idle\`);
+          // máy nghe trả <unk> khi âm không giống tiếng Trung
+          const la=t.split(\`<unk>\`).length-1;t=t.replace(/<unk>/g,\`\`).trim();
+          if(la&&la*3>=t.length)return setMsg({err:\`Nghe chưa giống tiếng Trung. Bạn đang nói tiếng Việt?\`,lang:\`zh\`,sai:!0});
           t?use(t,\`zh\`,!0):setMsg({err:\`Chưa nghe ra câu này. Bạn nói lại gần micro hơn nhé.\`,lang:\`zh\`})};
       dev.current=me;setSt(\`open\`);S9();p_();
-      const may=m.mo().catch(()=>{hong=!0});
+      // bộ nghe mở (lần đầu thì tải) song song với lúc nói; tiếng nói được giữ lại chờ, không mất chữ đầu
+      const may=m.mo(x=>{mine()&&setMsg({note:\`Lần đầu: đang tải bộ nghe tiếng Trung, 43 MB, chỉ một lần… \`+x+\`%\`,tai:()=>{const x=wav.current;me.__pc.abort();setSt(\`idle\`);setMsg(null);wav.current=x;nhoAI(\`zh\`)}})}).then(()=>{mine()&&setMsg(null)},()=>{});
       try{await c.start()}catch(e){c.cleanup();if(mine()){dev.current=null;setMsg({err:bp(e)});setSt(\`idle\`)}return}
-      await may;
       if(!mine())return c.cleanup();
-      if(hong){me.__pc.abort();return auto(\`Bộ nghe trên máy chưa chạy được, app dùng AI máy chủ. Bạn nói câu đó nhé.\`,\`zh\`)}
       let chu=\`\`,lucChu=0;
-      phien=await m.bat(c.source,{chu:t=>{if(!mine())return;chu=t;lucChu=performance.now();const py=y9&&u_?r1(__pcSo(C9(t))):\`\`;py&&onDraft(py)},xong,loi});
+      phien=await m.bat(c.source,{chu:t=>{if(!mine())return;chu=t;lucChu=performance.now();const py=y9&&u_?r1(__pcSo(C9(t.replace(/<unk>/g,\`\`)))):\`\`;py&&onDraft(py)},xong,loi});
       if(!mine())return phien?.huy(),c.cleanup();
       setSt(\`rec\`);
       let noise=.01,t0=performance.now(),lastV=t0,prev=t0;
@@ -51,30 +47,38 @@ const TRUNG = `  /*pc-nghe-trung*/
         if(now-t0>15e3||voiced>=200&&now-lastV>650&&now-lucChu>350||chu&&now-lucChu>1300)end();
         else if(!chu&&voiced<200&&now-t0>7e3)end(!0)
       },50)},
-    noi=l=>l===\`zh\`?trung():live(l),
-    nhoAI=l=>l===\`zh\`&&wav.current?consent()&&(setLang(l),send(l)):auto(\`AI đang nghe. Bạn nói lại câu đó nhé.\`,l);
+    noi=l=>{try{localStorage.setItem(\`pc-mic-tieng\`,l)}catch{}return l===\`zh\`?trung():live(l)},
+    truoc=()=>{try{return localStorage.getItem(\`pc-mic-tieng\`)===\`vi\`?\`vi\`:\`zh\`}catch{return\`zh\`}},
+    // đổi tiếng ngay khi đang nghe: bỏ đoạn đang thu, nghe lại bằng tiếng kia
+    doi=l=>{const c=rec.current;rec.current=null;finish.current=null;c?.cleanup();try{dev.current?.__pc.abort()}catch{}dev.current=null;setSt(\`idle\`);noi(l)};
+  v.useEffect(()=>{mod().catch(()=>{})},[]);
+  const nhoAI=l=>l===\`zh\`&&wav.current?consent()&&(setLang(l),send(l)):auto(\`AI đang nghe. Bạn nói lại câu đó nhé.\`,l);
 `
 const EDITS = [
-  ['  const pick=l=>{setMenu(!1);live(l)};\n', TRUNG + '  const pick=l=>{setMenu(!1);noi(l)};\n'],
-  ['if(st===`idle`){setMsg(null);S9();p_();return setMenu(!menu)}', 'if(st===`idle`){setMsg(null);S9();p_();mod().then(m=>{m.daTai()&&m.mo().catch(()=>{})}).catch(()=>{});return setMenu(!menu)}'],
-  ['btn(`Nói lại`,()=>live(msg.lang)),btn(`Để AI nghe`,()=>auto(`AI đang nghe. Bạn nói lại câu đó nhé.`,msg.lang))', 'btn(`Nói lại`,()=>noi(msg.lang)),btn(`Để AI nghe`,()=>nhoAI(msg.lang))'],
+  [
+    '  const pick=l=>{setMenu(!1);live(l)};\n  v.useEffect(()=>{\n    if(!menu)return;\n    const out=e=>{root.current?.contains(e.target)||setMenu(!1)},esc=e=>{e.key===`Escape`&&setMenu(!1)};\n    document.addEventListener(`pointerdown`,out);document.addEventListener(`keydown`,esc);\n    return()=>{document.removeEventListener(`pointerdown`,out);document.removeEventListener(`keydown`,esc)}},[menu]);\n',
+    TRUNG,
+  ],
+  ['    [menu,setMenu]=v.useState(!1),\n', ''],
+  // chạm micro là thu ngay, theo tiếng dùng lần trước (lần đầu: tiếng Trung)
+  ['if(st===`idle`){setMsg(null);S9();p_();return setMenu(!menu)}', 'if(st===`idle`)return noi(truoc());'],
+  ['"aria-expanded":menu,', ''],
+  ['N.jsxs(`div`,{className:`flex items-center gap-2 font-medium`,children:[st===`rec`&&', 'st!==`busy`&&N.jsx(`div`,{className:`flex gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800`,role:`group`,"aria-label":`Tiếng đang nghe`,children:[[`zh`,`Tiếng Trung`],[`vi`,`Tiếng Việt`]].map(([k,x])=>N.jsx(`button`,{type:`button`,"aria-pressed":lang===k,onClick:()=>{lang===k||doi(k)},className:`flex-1 rounded-lg px-2 text-sm font-medium `+(lang===k?`bg-white text-brand-700 shadow-sm dark:bg-slate-700 dark:text-brand-100`:`text-slate-600 dark:text-slate-300`),style:{minHeight:44},children:x},k))}),N.jsxs(`div`,{className:`flex items-center gap-2 font-medium`,children:[st===`rec`&&'],
+  ['st===`idle`&&!menu&&msg&&', 'st===`idle`&&msg&&'],
+  ['btn(`Nói lại`,()=>live(msg.lang)),btn(`Để AI nghe`,()=>auto(`AI đang nghe. Bạn nói lại câu đó nhé.`,msg.lang))', 'btn(`Nói lại`,()=>noi(msg.lang)),msg.sai?btn(`Tiếng Việt`,()=>doi(`vi`)):btn(`Để AI nghe`,()=>nhoAI(msg.lang))'],
+  [/    st===`idle`&&menu&&N\.jsx\(`div`.*\n/, ''],
   ['body:wav.current,signal:AbortSignal.timeout(15e3)})', 'body:wav.current,signal:AbortSignal.timeout(25e3)})'],
   [
-    '      msg.err&&N.jsx(`div`,{children:msg.err}),\n',
-    '      msg.err&&N.jsx(`div`,{children:msg.err}),\n' +
-      '      msg.load!=null&&N.jsxs(`div`,{className:`space-y-2`,role:`status`,children:[' +
-      'N.jsx(`div`,{children:msg.load===`hoi`?`Lần đầu nói tiếng Trung: tải bộ nghe khoảng 43 MB, chỉ một lần, nên dùng Wi-Fi. Sau đó app nghe ngay trên máy, không gửi giọng của bạn đi đâu.`:msg.load===`xong`?`Đã tải xong. Bạn nói được rồi.`:msg.load===`hong`?`Chưa tải được bộ nghe. Kiểm tra mạng rồi thử lại.`:`Đang tải bộ nghe tiếng Trung… `+msg.load+`%`}),' +
-      'typeof msg.load==`number`&&N.jsx(`div`,{className:`h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800`,children:N.jsx(`div`,{className:`h-full bg-brand-600`,style:{width:msg.load+`%`}})}),' +
-      'N.jsx(`div`,{className:`flex gap-2`,children:[msg.load===`hoi`&&btn(`Tải bộ nghe`,taiMay),msg.load===`hong`&&btn(`Tải lại`,taiMay),msg.load===`xong`&&btn(`Nói tiếng Trung`,trung),msg.load!==`xong`&&btn(`Để AI nghe`,()=>auto(void 0,`zh`)),x]})]}),\n',
+    '      msg?.note&&N.jsx(`div`,{className:`text-xs text-slate-500`,children:msg.note})]}),',
+    '      msg?.note&&N.jsx(`div`,{className:`text-xs text-slate-500`,role:`status`,children:msg.note}),st===`busy`&&msg?.tai&&N.jsx(`div`,{className:`flex`,children:btn(`Để AI nghe`,msg.tai)})]}),',
   ],
-  ['      !msg.lang&&N.jsx(`div`,{className:`flex justify-end`,children:x}),', '      !msg.lang&&msg.load==null&&N.jsx(`div`,{className:`flex justify-end`,children:x}),'],
 ]
 let s = fs.readFileSync(F, 'utf8')
 if (s.includes('/*pc-nghe-trung*/')) console.log(F, 'đã vá')
 else {
   for (const [a, b] of EDITS) {
     const n = s.split(a).length - 1
-    if (n !== 1) throw new Error(`${F}: chuỗi neo xuất hiện ${n} lần: ${a.slice(0, 80)}`)
+    if (n !== 1 && !(a instanceof RegExp && n)) throw new Error(`${F}: chuỗi neo xuất hiện ${n} lần: ${a.slice(0, 80)}`)
     s = s.replace(a, () => b)
   }
   fs.writeFileSync(F, s)

@@ -9,3 +9,8 @@ node patches/nghe-trung.mjs     # sau da-tim.mjs, trước linh-vat.mjs
 - Đo 60 đoạn ghi (30 câu mẫu, 2 giọng máy, có tiếng ồn): trên máy đúng 58; Whisper đúng 56, tính cả 6 câu viết số bằng chữ số. Mức đệm im lặng được chọn trên chính bộ này.
 - Whisper gọi lần lượt từng câu ngày 30/12: 4,5 đến 22,6 giây. Trên máy, trong app: ra câu 0,6 đến 1,1 giây sau khi dứt tiếng (Mac).
 - Chưa thử: giọng người thật, giọng người Việt, iPhone thật.
+
+## Bấm là thu ngay, 30/12/2026
+- Bỏ khung hỏi tiếng và khung hỏi tải. Chạm micro là thu ngay theo tiếng dùng lần trước (`pc-mic-tieng`, lần đầu là tiếng Trung); trong khung đang nghe có hai nút để đổi tiếng.
+- Lần đầu: vừa nói vừa tải bộ nghe 43 MB, tiếng nói được giữ lại chờ. Máy bật tiết kiệm dữ liệu thì không tự tải, dùng AI máy chủ.
+- Không gộp tự nhận tiếng: đo 60 câu Trung, 20 câu Việt (giọng máy), bộ nghe không nhầm câu Trung nào, nhận ra 18/20 câu Việt, nhưng không viết được câu Việt. Khi gặp, app hỏi "Bạn đang nói tiếng Việt?" kèm nút chuyển.
