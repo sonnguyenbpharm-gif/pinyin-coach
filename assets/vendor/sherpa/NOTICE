@@ -1,0 +1,9 @@
+sherpa-onnx 2.0.4 (https://github.com/k2-fsa/sherpa-onnx), Copyright Xiaomi Corporation and contributors.
+Apache License 2.0 (see LICENSE). From the npm package "sherpa-onnx" 2.0.4.
+- sherpa-onnx-wasm.js: sherpa-onnx-wasm-nodejs.js, modified: the Node file system overlay is applied only in Node.
+- sherpa-onnx.wasm: sherpa-onnx-wasm-nodejs.wasm, renamed, unchanged. Contains ONNX Runtime (MIT, Microsoft).
+- sherpa-onnx-asr.js: unchanged.
+
+Speech model, downloaded at first use, not in this repository:
+csukuangfj/sherpa-onnx-streaming-zipformer-small-ctc-zh-int8-2025-04-01 (huggingface.co), Apache License 2.0.
+- tokens-zh.txt: tokens.txt of that model, renamed, unchanged.
