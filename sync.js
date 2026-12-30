@@ -172,6 +172,9 @@ let runningPull = false
 let state = { status: 'idle', at: 0, error: '' }
 const emit = () => window.dispatchEvent(new CustomEvent('pc-sync', { detail: state }))
 
+// câu đã tìm được đọc lại mỗi lần chạm ô nhập: có bản mới thì khỏi báo người học tải lại app
+const quiet = (store, key) => store === 'kv' && String(key).startsWith('tim:')
+
 async function pullAll(db) {
   let hash = null // chỉ đọc khi có bản ghi mới
   let map = null
@@ -200,6 +203,7 @@ async function pullAll(db) {
           if (!(hk in hash)) continue
           os.delete(key)
           delete hash[hk]
+          if (quiet(r.s, key)) continue
         } else {
           let v = dec(JSON.parse(r.v))
           if (os.keyPath) v = { ...v, [os.keyPath]: key }
@@ -219,6 +223,7 @@ async function pullAll(db) {
           if (hn !== h) dirty.add(r.s)
           if (hn === hm) continue // trên máy không đổi gì
           os.keyPath ? os.put(keep) : os.put(keep, key)
+          if (quiet(r.s, key)) continue
         }
         changed++
       }

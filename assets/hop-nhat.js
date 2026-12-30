@@ -49,6 +49,8 @@ export function mergeLesson(a, b) {
 export function merge(store, key, remote, local, edited, known) {
   if (local === undefined) return remote
   if (store === 'kv' && String(key).startsWith('video:') && remote?.lines && local?.lines) return mergeLesson(remote, local)
+  // câu đã tìm: giữ lần tìm sau
+  if (store === 'kv' && String(key).startsWith('tim:')) return (local?.at || 0) > (remote?.at || 0) ? local : remote
   // lịch ôn: giữ lần ôn gần nhất
   if (store === 'cards') return time(local.card?.last_review) > time(remote.card?.last_review) ? local : remote
   // số giây học trong ngày: giữ số lớn hơn (không cộng, để không đếm trùng)
